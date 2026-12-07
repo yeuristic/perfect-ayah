@@ -1,12 +1,13 @@
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
 import { STORY_CHAPTER } from '@/data/landing-content';
+import { useResponsiveWidth } from '@/hooks/use-responsive-width';
 import { useTheme } from '@/hooks/use-theme';
 
 export function StorySection() {
   const theme = useTheme();
-  const { width } = useWindowDimensions();
+  const width = useResponsiveWidth();
   const isWide = width >= 820;
 
   return (

@@ -4,6 +4,9 @@
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/ui": "~58.1.0",
+    "@expo/vector-icons": "^15.0.2",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "@tilawa/core": "^2.1.0",
     "expo": "~58.1.1",
     "expo-constants": "~58.0.16",
     "expo-device": "~58.0.5",
@@ -17,6 +20,7 @@
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
     "expo-web-browser": "~58.1.0",
+    "onnxruntime-web": "^1.30.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
@@ -29,6 +33,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "esbuild": "^0.28.2",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -36,7 +41,9 @@
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web",
+    "build:tilawa": "node scripts/build-tilawa-web.mjs",
+    "web": "node scripts/build-tilawa-web.mjs && expo start --web",
+    "build:web": "node scripts/build-tilawa-web.mjs && expo export -p web",
     "lint": "expo lint"
   },
   "private": true

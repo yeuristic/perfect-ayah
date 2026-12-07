@@ -1,0 +1,31 @@
+{
+  "name": "Perfect Ayah",
+  "short_name": "Perfect Ayah",
+  "id": "perfect-ayah-pwa",
+  "description": "Verify the Arabic letters in the Quran surahs you memorized for daily prayer with offline AI recitation checks and harakah-aware letter quizzes.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FAF7F2",
+  "theme_color": "#0F4C3A",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.png",
+      "sizes": "48x48",
+      "type": "image/png"
+    }
+  ]
+}

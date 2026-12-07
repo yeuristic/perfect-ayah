@@ -1,0 +1,475 @@
+import { Ionicons } from '@expo/vector-icons';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { Fonts, Radii, Spacing } from '@/constants/theme';
+import { toArabicIndicNumber } from '@/data/surah-catalog';
+import { useResponsiveWidth } from '@/hooks/use-responsive-width';
+import { useTheme } from '@/hooks/use-theme';
+import type { AyahLetterQuestion } from '@/utils/letter-quiz';
+
+export type AyahLetterLogEntry = {
+  question: AyahLetterQuestion;
+  userAnswer: string;
+  isCorrect: boolean;
+};
+
+type LetterQuizStepProps = {
+  surahName: string;
+  ayahNumber: number;
+  ayahText: string;
+  questions: AyahLetterQuestion[];
+  voiceVerified: boolean;
+  onCompleteAyah: (logs: AyahLetterLogEntry[]) => void;
+};
+
+export function LetterQuizStep({
+  surahName,
+  ayahNumber,
+  ayahText,
+  questions,
+  voiceVerified,
+  onCompleteAyah,
+}: LetterQuizStepProps) {
+  const theme = useTheme();
+  const width = useResponsiveWidth();
+  const isCompact = width < 480;
+
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [selectedOption, setSelectedOption] = useState<string | null>(null);
+  const [answerStatus, setAnswerStatus] = useState<'correct' | 'incorrect' | null>(null);
+  const [logs, setLogs] = useState<AyahLetterLogEntry[]>([]);
+  const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (autoAdvanceTimerRef.current) {
+        clearTimeout(autoAdvanceTimerRef.current);
+      }
+    };
+  }, []);
+
+  const currentQuestion = questions[questionIndex];
+
+  if (!currentQuestion) {
+    return null;
+  }
+
+  const advanceWithLogs = (nextLogs: AyahLetterLogEntry[]) => {
+    if (autoAdvanceTimerRef.current) {
+      clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+
+    if (questionIndex + 1 < questions.length) {
+      setQuestionIndex((prev) => prev + 1);
+      setSelectedOption(null);
+      setAnswerStatus(null);
+    } else {
+      onCompleteAyah(nextLogs);
+    }
+  };
+
+  const handleSelectOption = (option: string) => {
+    if (answerStatus !== null) return;
+
+    const isCorrect = option === currentQuestion.correctAnswer;
+    const entry: AyahLetterLogEntry = {
+      question: currentQuestion,
+      userAnswer: option,
+      isCorrect,
+    };
+    const nextLogs = [...logs, entry];
+
+    setSelectedOption(option);
+    setAnswerStatus(isCorrect ? 'correct' : 'incorrect');
+    setLogs(nextLogs);
+
+    if (isCorrect) {
+      autoAdvanceTimerRef.current = setTimeout(() => {
+        advanceWithLogs(nextLogs);
+      }, 650);
+    }
+  };
+
+  const renderMushafSegments = () => {
+    const segments: React.ReactNode[] = [];
+    let cursor = 0;
+
+    questions.forEach((q, idx) => {
+      if (q.charIndexInAyah > cursor) {
+        segments.push(ayahText.substring(cursor, q.charIndexInAyah));
+      }
+
+      if (idx === questionIndex) {
+        if (answerStatus !== null) {
+          const isRight = answerStatus === 'correct';
+          segments.push(
+            <Text
+              key={`active-${q.id}`}
+              style={{
+                color: isRight ? theme.success : theme.error,
+                backgroundColor: isRight ? theme.successSoft : theme.errorSoft,
+                fontWeight: '700',
+              }}>
+              {q.correctAnswer}
+            </Text>
+          );
+        } else {
+          segments.push(
+            <Text
+              key={`blank-${q.id}`}
+              style={{
+                color: theme.accent,
+                backgroundColor: theme.accentSoft,
+                fontWeight: '700',
+              }}>
+              {' _ '}
+            </Text>
+          );
+        }
+      } else if (idx < questionIndex) {
+        const prevLog = logs[idx];
+        const prevCorrect = prevLog ? prevLog.isCorrect : true;
+        segments.push(
+          <Text
+            key={`prev-${q.id}`}
+            style={{
+              color: prevCorrect ? theme.primary : theme.error,
+              textDecorationLine: prevCorrect ? 'none' : 'underline',
+              fontWeight: '700',
+            }}>
+            {q.correctAnswer}
+          </Text>
+        );
+      } else {
+        segments.push(
+          <Text key={`future-${q.id}`} style={{ color: theme.textMuted }}>
+            {'_'}
+          </Text>
+        );
+      }
+
+      cursor = q.charIndexInAyah + q.questionChar.length;
+    });
+
+    if (cursor < ayahText.length) {
+      segments.push(ayahText.substring(cursor));
+    }
+
+    return segments.map((seg, i) => <Fragment key={i}>{seg}</Fragment>);
+  };
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.topRow}>
+        <View style={[styles.stepBadge, { backgroundColor: theme.primarySoft }]}>
+          <Text style={[styles.stepBadgeText, { color: theme.primary, fontFamily: Fonts.sans }]}>
+            STEP 2 OF 2 · LETTER VERIFICATION
+          </Text>
+        </View>
+
+        {voiceVerified && (
+          <View style={[styles.voiceOkBadge, { backgroundColor: theme.successSoft }]}>
+            <Ionicons name="checkmark-circle" size={14} color={theme.success} />
+            <Text style={[styles.voiceOkText, { color: theme.success, fontFamily: Fonts.sans }]}>
+              Voice Verified
+            </Text>
+          </View>
+        )}
+      </View>
+
+      <View
+        style={[
+          styles.mushafCard,
+          { backgroundColor: theme.surface, borderColor: theme.accent },
+        ]}>
+        <View style={styles.cardHeader}>
+          <Text style={[styles.surahTitle, { color: theme.text, fontFamily: Fonts.serif }]}>
+            {surahName} · Ayah {ayahNumber}
+          </Text>
+          <View style={[styles.progressPill, { backgroundColor: theme.accentSoft }]}>
+            <Text style={[styles.progressPillText, { color: theme.accent, fontFamily: Fonts.sans }]}>
+              Letter {questionIndex + 1} of {questions.length}
+            </Text>
+          </View>
+        </View>
+
+        <View
+          style={[
+            styles.ayahBox,
+            { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
+          ]}>
+          <Text
+            style={[
+              styles.mushafArabic,
+              {
+                color: theme.text,
+                fontFamily: Fonts.uthmani,
+                fontSize: isCompact ? 26 : 30,
+                lineHeight: isCompact ? 50 : 58,
+              },
+            ]}>
+            {renderMushafSegments()}
+            <Text style={[styles.ayahEndMark, { color: theme.primary }]}>
+              {` ﴿${toArabicIndicNumber(ayahNumber)}﴾`}
+            </Text>
+          </Text>
+        </View>
+
+        <Text style={[styles.instruction, { color: theme.textSecondary, fontFamily: Fonts.sans }]}>
+          Tap the missing letter + harakah that fits the highlighted blank.
+        </Text>
+      </View>
+
+      <View style={styles.optionsGrid}>
+        {currentQuestion.options.map((option) => {
+          const isPicked = selectedOption === option;
+          const isRightOption = option === currentQuestion.correctAnswer;
+
+          let bg: string = theme.surface;
+          let border: string = theme.borderStrong;
+          let textColor: string = theme.text;
+
+          if (answerStatus !== null) {
+            if (isRightOption) {
+              bg = theme.successSoft;
+              border = theme.success;
+              textColor = theme.success;
+            } else if (isPicked) {
+              bg = theme.errorSoft;
+              border = theme.error;
+              textColor = theme.error;
+            } else {
+              bg = theme.surfaceTinted;
+              border = theme.border;
+              textColor = theme.textMuted;
+            }
+          }
+
+          return (
+            <Pressable
+              key={option}
+              disabled={answerStatus !== null}
+              accessibilityRole="button"
+              accessibilityLabel={`Choose ${option}`}
+              onPress={() => handleSelectOption(option)}
+              style={({ pressed }) => [
+                styles.optionBtn,
+                { backgroundColor: bg, borderColor: border },
+                pressed && answerStatus === null && styles.pressed,
+              ]}>
+              <Text
+                style={[
+                  styles.optionGlyph,
+                  { color: textColor, fontFamily: Fonts.uthmani },
+                ]}>
+                {option}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {answerStatus !== null && (
+        <View
+          style={[
+            styles.feedbackBanner,
+            {
+              backgroundColor: answerStatus === 'correct' ? theme.successSoft : theme.errorSoft,
+              borderColor: answerStatus === 'correct' ? theme.success : theme.error,
+            },
+          ]}>
+          <View style={styles.feedbackTextCol}>
+            <Text
+              style={[
+                styles.feedbackTitle,
+                {
+                  color: answerStatus === 'correct' ? theme.success : theme.error,
+                  fontFamily: Fonts.sans,
+                },
+              ]}>
+              {answerStatus === 'correct'
+                ? 'Verified — right letter and harakah.'
+                : 'Not quite — check the exact letter below.'}
+            </Text>
+            {answerStatus === 'incorrect' && (
+              <Text
+                style={[
+                  styles.feedbackCorrectLine,
+                  { color: theme.text, fontFamily: Fonts.sans },
+                ]}>
+                Correct letter:{' '}
+                <Text
+                  style={{
+                    fontFamily: Fonts.uthmani,
+                    fontSize: 24,
+                    color: theme.success,
+                    fontWeight: '700',
+                  }}>
+                  {currentQuestion.correctAnswer}
+                </Text>
+              </Text>
+            )}
+          </View>
+
+          <Pressable
+            onPress={() => advanceWithLogs(logs)}
+            style={({ pressed }) => [
+              styles.nextBtn,
+              { backgroundColor: theme.primary },
+              pressed && styles.pressed,
+            ]}>
+            <Text
+              style={[
+                styles.nextBtnText,
+                { color: theme.primaryText, fontFamily: Fonts.sans },
+              ]}>
+              {questionIndex + 1 < questions.length ? 'Next →' : 'Complete Ayah →'}
+            </Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    gap: Spacing.three,
+  },
+  topRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  stepBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  stepBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  voiceOkBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  voiceOkText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  mushafCard: {
+    borderRadius: Radii.xl,
+    borderWidth: 1.5,
+    padding: Spacing.three,
+    gap: Spacing.three,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  surahTitle: {
+    fontSize: 22,
+    fontWeight: '600',
+    lineHeight: 28,
+  },
+  progressPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+  },
+  progressPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  ayahBox: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.four,
+  },
+  mushafArabic: {
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+  ayahEndMark: {
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  instruction: {
+    fontSize: 13.5,
+    writingDirection: 'ltr',
+    textAlign: 'left',
+  },
+  optionsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  optionBtn: {
+    width: '48%',
+    minHeight: 82,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+  },
+  optionGlyph: {
+    fontSize: 38,
+    lineHeight: 58,
+    textAlign: 'center',
+  },
+  feedbackBanner: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: 14,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  feedbackTextCol: {
+    flex: 1,
+    minWidth: 190,
+    gap: 4,
+  },
+  feedbackTitle: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    writingDirection: 'ltr',
+    textAlign: 'left',
+  },
+  feedbackCorrectLine: {
+    fontSize: 14,
+    fontWeight: '600',
+    writingDirection: 'ltr',
+    textAlign: 'left',
+  },
+  nextBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: Radii.pill,
+  },
+  nextBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  pressed: {
+    opacity: 0.8,
+  },
+});

@@ -1,8 +1,10 @@
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { LandingSectionKey } from '@/components/landing/header';
 import { Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
 import { HERO_FEATURE_VERSE } from '@/data/landing-content';
+import { useResponsiveWidth } from '@/hooks/use-responsive-width';
 import { useTheme } from '@/hooks/use-theme';
 
 type HeroSectionProps = {
@@ -11,7 +13,8 @@ type HeroSectionProps = {
 
 export function HeroSection({ onNavigate }: HeroSectionProps) {
   const theme = useTheme();
-  const { width } = useWindowDimensions();
+  const router = useRouter();
+  const width = useResponsiveWidth();
   const isWide = width >= 860;
   const isCompact = width < 480;
 
@@ -64,15 +67,15 @@ export function HeroSection({ onNavigate }: HeroSectionProps) {
             Perfect Ayah verifies the Quran surahs you already memorized for daily Salah—helping you
             catch subtle mix-ups between sound-alike letters like{' '}
             <Text style={{ fontFamily: Fonts.arabic, color: theme.text, fontSize: 20 }}>
-              ض / ظ
+              {'\u2067ض / ظ\u2069'}
             </Text>
             ,{' '}
             <Text style={{ fontFamily: Fonts.arabic, color: theme.text, fontSize: 20 }}>
-              ث / س / ش / ص
+              {'\u2067ث / س / ش / ص\u2069'}
             </Text>
             , and{' '}
             <Text style={{ fontFamily: Fonts.arabic, color: theme.text, fontSize: 20 }}>
-              ء / ع
+              {'\u2067ء / ع\u2069'}
             </Text>
             .
           </Text>
@@ -80,7 +83,7 @@ export function HeroSection({ onNavigate }: HeroSectionProps) {
           <View style={styles.ctaRow}>
             <Pressable
               accessibilityRole="button"
-              onPress={() => onNavigate('audit')}
+              onPress={() => router.push('/verify')}
               style={({ pressed }) => [
                 styles.primaryCta,
                 { backgroundColor: theme.primary },
@@ -91,13 +94,13 @@ export function HeroSection({ onNavigate }: HeroSectionProps) {
                   styles.primaryCtaText,
                   { color: theme.primaryText, fontFamily: Fonts.sans },
                 ]}>
-                Try a 3-Ayah Verification
+                Start Verification
               </Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
-              onPress={() => onNavigate('story')}
+              onPress={() => onNavigate('audit')}
               style={({ pressed }) => [
                 styles.secondaryCta,
                 {
@@ -111,7 +114,7 @@ export function HeroSection({ onNavigate }: HeroSectionProps) {
                   styles.secondaryCtaText,
                   { color: theme.text, fontFamily: Fonts.sans },
                 ]}>
-                Read the Umrah Story
+                Try 3-Ayah Preview
               </Text>
             </Pressable>
           </View>

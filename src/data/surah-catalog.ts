@@ -1,0 +1,148 @@
+export type SurahCatalogItem = {
+  surahNumber: number;
+  name: string;
+  meaning: string;
+  revelation: 'Makki' | 'Madani';
+  verses: number;
+  juzAmma: boolean;
+};
+
+const RAW_SURAHS: Array<[number, string, string, 'Makki' | 'Madani', number]> = [
+  [1, 'Al-Fatihah', 'The Opening', 'Makki', 7],
+  [2, 'Al-Baqarah', 'The Cow', 'Madani', 286],
+  [3, "Ali 'Imran", 'Family of Imran', 'Madani', 200],
+  [4, "An-Nisa'", 'The Women', 'Madani', 176],
+  [5, "Al-Ma'idah", 'The Table Spread', 'Madani', 120],
+  [6, "Al-An'am", 'The Cattle', 'Makki', 165],
+  [7, "Al-A'raf", 'The Heights', 'Makki', 206],
+  [8, 'Al-Anfal', 'The Spoils of War', 'Madani', 75],
+  [9, 'At-Taubah', 'The Repentance', 'Madani', 129],
+  [10, 'Yunus', 'Jonah', 'Makki', 109],
+  [11, 'Hud', 'Hud', 'Makki', 123],
+  [12, 'Yusuf', 'Joseph', 'Makki', 111],
+  [13, "Ar-Ra'd", 'The Thunder', 'Madani', 43],
+  [14, 'Ibrahim', 'Abraham', 'Makki', 52],
+  [15, 'Al-Hijr', 'The Rocky Tract', 'Makki', 99],
+  [16, 'An-Nahl', 'The Bee', 'Makki', 128],
+  [17, "Al-Isra'", 'The Night Journey', 'Makki', 111],
+  [18, 'Al-Kahf', 'The Cave', 'Makki', 110],
+  [19, 'Maryam', 'Mary', 'Makki', 98],
+  [20, 'Ta Ha', 'Ta-Ha', 'Makki', 135],
+  [21, 'Al-Anbiya', 'The Prophets', 'Makki', 112],
+  [22, 'Al-Hajj', 'The Pilgrimage', 'Madani', 78],
+  [23, "Al-Mu'minun", 'The Believers', 'Makki', 118],
+  [24, 'An-Nur', 'The Light', 'Madani', 64],
+  [25, 'Al-Furqan', 'The Criterion', 'Makki', 77],
+  [26, "Asy-Syu'ara'", 'The Poets', 'Makki', 227],
+  [27, 'An-Naml', 'The Ant', 'Makki', 93],
+  [28, 'Al-Qasas', 'The Stories', 'Makki', 88],
+  [29, "Al-'Ankabut", 'The Spider', 'Makki', 69],
+  [30, 'Ar-Rum', 'The Romans', 'Makki', 60],
+  [31, 'Luqman', 'Luqman', 'Makki', 34],
+  [32, 'As-Sajdah', 'The Prostration', 'Makki', 30],
+  [33, 'Al-Ahzab', 'The Combined Forces', 'Madani', 73],
+  [34, "Saba'", 'Sheba', 'Makki', 54],
+  [35, 'Fatir', 'Originator', 'Makki', 45],
+  [36, 'Ya Sin', 'Ya-Sin', 'Makki', 83],
+  [37, 'As-Saffat', 'Those Who Set the Ranks', 'Makki', 182],
+  [38, 'Sad', 'Sad', 'Makki', 88],
+  [39, 'Az-Zumar', 'The Troops', 'Makki', 75],
+  [40, 'Ghafir', 'The Forgiver', 'Makki', 85],
+  [41, 'Fussilat', 'Explained in Detail', 'Makki', 54],
+  [42, 'Asy-Syura', 'The Consultation', 'Makki', 53],
+  [43, 'Az-Zukhruf', 'The Ornaments of Gold', 'Makki', 89],
+  [44, 'Ad-Dukhan', 'The Smoke', 'Makki', 59],
+  [45, 'Al-Jasiyah', 'The Crouching', 'Makki', 37],
+  [46, 'Al-Ahqaf', 'The Wind-Curved Sandhills', 'Makki', 35],
+  [47, 'Muhammad', 'Muhammad', 'Madani', 38],
+  [48, 'Al-Fath', 'The Victory', 'Madani', 29],
+  [49, 'Al-Hujurat', 'The Rooms', 'Madani', 18],
+  [50, 'Qaf', 'Qaf', 'Makki', 45],
+  [51, 'Az-Zariyat', 'The Winnowing Winds', 'Makki', 60],
+  [52, 'At-Tur', 'The Mount', 'Makki', 49],
+  [53, 'An-Najm', 'The Star', 'Makki', 62],
+  [54, 'Al-Qamar', 'The Moon', 'Makki', 55],
+  [55, 'Ar-Rahman', 'The Most Merciful', 'Makki', 78],
+  [56, "Al-Waqi'ah", 'The Inevitable', 'Makki', 96],
+  [57, 'Al-Hadid', 'The Iron', 'Madani', 29],
+  [58, 'Al-Mujadilah', 'The Pleading Woman', 'Madani', 22],
+  [59, 'Al-Hasyr', 'The Exile', 'Madani', 24],
+  [60, 'Al-Mumtahanah', 'She That Is to Be Examined', 'Madani', 13],
+  [61, 'As-Saff', 'The Ranks', 'Madani', 14],
+  [62, "Al-Jumu'ah", 'The Congregation', 'Madani', 11],
+  [63, 'Al-Munafiqun', 'The Hypocrites', 'Madani', 11],
+  [64, 'At-Tagabun', 'The Mutual Disillusion', 'Madani', 18],
+  [65, 'At-Talaq', 'The Divorce', 'Madani', 12],
+  [66, 'At-Tahrim', 'The Prohibition', 'Madani', 12],
+  [67, 'Al-Mulk', 'The Sovereignty', 'Makki', 30],
+  [68, 'Al-Qalam', 'The Pen', 'Makki', 52],
+  [69, 'Al-Haqqah', 'The Reality', 'Makki', 52],
+  [70, "Al-Ma'arij", 'The Ascending Stairways', 'Makki', 44],
+  [71, 'Nuh', 'Noah', 'Makki', 28],
+  [72, 'Al-Jinn', 'The Jinn', 'Makki', 28],
+  [73, 'Al-Muzzammil', 'The Enshrouded One', 'Makki', 20],
+  [74, 'Al-Muddassir', 'The Cloaked One', 'Makki', 56],
+  [75, 'Al-Qiyamah', 'The Resurrection', 'Makki', 40],
+  [76, 'Al-Insan', 'The Man', 'Madani', 31],
+  [77, 'Al-Mursalat', 'The Emissaries', 'Makki', 50],
+  [78, "An-Naba'", 'The Tidings', 'Makki', 40],
+  [79, "An-Nazi'at", 'Those Who Drag Forth', 'Makki', 46],
+  [80, 'Abasa', 'He Frowned', 'Makki', 42],
+  [81, 'At-Takwir', 'The Overthrowing', 'Makki', 29],
+  [82, 'Al-Infitar', 'The Cleaving', 'Makki', 19],
+  [83, 'Al-Mutaffifin', 'The Defrauding', 'Makki', 36],
+  [84, 'Al-Insyiqaq', 'The Sundering', 'Makki', 25],
+  [85, 'Al-Buruj', 'The Mansions of the Stars', 'Makki', 22],
+  [86, 'At-Tariq', 'The Morning Star', 'Makki', 17],
+  [87, "Al-A'la", 'The Most High', 'Makki', 19],
+  [88, 'Al-Gasyiyah', 'The Overwhelming', 'Makki', 26],
+  [89, 'Al-Fajr', 'The Dawn', 'Makki', 30],
+  [90, 'Al-Balad', 'The City', 'Makki', 20],
+  [91, 'Asy-Syams', 'The Sun', 'Makki', 15],
+  [92, 'Al-Lail', 'The Night', 'Makki', 21],
+  [93, 'Ad-Duha', 'The Morning Hours', 'Makki', 11],
+  [94, 'Al-Insyirah', 'The Relief', 'Makki', 8],
+  [95, 'At-Tin', 'The Fig', 'Makki', 8],
+  [96, "Al-'Alaq", 'The Clot', 'Makki', 19],
+  [97, 'Al-Qadr', 'The Power', 'Makki', 5],
+  [98, 'Al-Bayyinah', 'The Clear Proof', 'Madani', 8],
+  [99, 'Az-Zalzalah', 'The Earthquake', 'Madani', 8],
+  [100, "Al-'Adiyat", 'The Courser', 'Makki', 11],
+  [101, "Al-Qari'ah", 'The Calamity', 'Makki', 11],
+  [102, 'At-Takasur', 'The Rivalry in World Increase', 'Makki', 8],
+  [103, "Al-'Asr", 'The Declining Day', 'Makki', 3],
+  [104, 'Al-Humazah', 'The Traducer', 'Makki', 9],
+  [105, 'Al-Fil', 'The Elephant', 'Makki', 5],
+  [106, 'Quraisy', 'Quraysh', 'Makki', 4],
+  [107, "Al-Ma'un", 'The Small Kindnesses', 'Makki', 7],
+  [108, 'Al-Kauthar', 'The Abundance', 'Makki', 3],
+  [109, 'Al-Kafirun', 'The Disbelievers', 'Makki', 6],
+  [110, 'An-Nasr', 'The Divine Support', 'Madani', 3],
+  [111, 'Al-Lahab', 'The Palm Fiber', 'Makki', 5],
+  [112, 'Al-Ikhlas', 'The Sincerity', 'Makki', 4],
+  [113, 'Al-Falaq', 'The Daybreak', 'Makki', 5],
+  [114, 'An-Nas', 'Mankind', 'Makki', 6],
+];
+
+export const SURAH_CATALOG: SurahCatalogItem[] = RAW_SURAHS.map(
+  ([surahNumber, name, meaning, revelation, verses]) => ({
+    surahNumber,
+    name,
+    meaning,
+    revelation,
+    verses,
+    juzAmma: surahNumber >= 78 || surahNumber === 1,
+  })
+);
+
+export function getSurahByNumber(surahNumber: number): SurahCatalogItem | undefined {
+  return SURAH_CATALOG[surahNumber - 1];
+}
+
+export function toArabicIndicNumber(num: number): string {
+  const digits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  return String(num)
+    .split('')
+    .map((ch) => digits[Number(ch)] ?? ch)
+    .join('');
+}

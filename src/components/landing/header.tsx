@@ -1,6 +1,9 @@
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
+import { usePwaInstall } from '@/hooks/use-pwa-install';
+import { useResponsiveWidth } from '@/hooks/use-responsive-width';
 import { useTheme } from '@/hooks/use-theme';
 
 export type LandingSectionKey = 'story' | 'letters' | 'audit' | 'howItWorks';
@@ -11,7 +14,9 @@ type HeaderProps = {
 
 export function Header({ onNavigate }: HeaderProps) {
   const theme = useTheme();
-  const { width } = useWindowDimensions();
+  const router = useRouter();
+  const { canInstall, promptInstall } = usePwaInstall();
+  const width = useResponsiveWidth();
   const isWide = width >= 820;
 
   return (
@@ -101,9 +106,24 @@ export function Header({ onNavigate }: HeaderProps) {
             </View>
           )}
 
+          {canInstall && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void promptInstall()}
+              style={({ pressed }) => [
+                styles.installPill,
+                { borderColor: theme.borderStrong, backgroundColor: theme.surface },
+                pressed && styles.pressed,
+              ]}>
+              <Text style={[styles.installPillText, { color: theme.primary, fontFamily: Fonts.sans }]}>
+                Install App
+              </Text>
+            </Pressable>
+          )}
+
           <Pressable
             accessibilityRole="button"
-            onPress={() => onNavigate('audit')}
+            onPress={() => router.push('/verify')}
             style={({ pressed }) => [
               styles.ctaButton,
               {
@@ -119,7 +139,7 @@ export function Header({ onNavigate }: HeaderProps) {
                   fontFamily: Fonts.sans,
                 },
               ]}>
-              {isWide ? 'Try Verification' : 'Verify Now'}
+              {isWide ? 'Open App' : 'Verify Now'}
             </Text>
           </Pressable>
         </View>
@@ -196,6 +216,16 @@ const styles = StyleSheet.create({
   },
   ctaButtonText: {
     fontSize: 14,
+    fontWeight: '600',
+  },
+  installPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  installPillText: {
+    fontSize: 13,
     fontWeight: '600',
   },
   pressed: {

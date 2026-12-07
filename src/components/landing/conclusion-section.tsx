@@ -1,17 +1,15 @@
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import type { LandingSectionKey } from '@/components/landing/header';
 import { Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
 import { MISSION_CONCLUSION } from '@/data/landing-content';
+import { useResponsiveWidth } from '@/hooks/use-responsive-width';
 import { useTheme } from '@/hooks/use-theme';
 
-type ConclusionSectionProps = {
-  onNavigate: (section: LandingSectionKey) => void;
-};
-
-export function ConclusionSection({ onNavigate }: ConclusionSectionProps) {
+export function ConclusionSection() {
   const theme = useTheme();
-  const { width } = useWindowDimensions();
+  const router = useRouter();
+  const width = useResponsiveWidth();
   const isWide = width >= 860;
   const isCompact = width < 480;
 
@@ -142,7 +140,7 @@ export function ConclusionSection({ onNavigate }: ConclusionSectionProps) {
 
           <Pressable
             accessibilityRole="button"
-            onPress={() => onNavigate('audit')}
+            onPress={() => router.push('/verify')}
             style={({ pressed }) => [
               styles.closingButton,
               {
@@ -155,7 +153,7 @@ export function ConclusionSection({ onNavigate }: ConclusionSectionProps) {
                 styles.closingButtonText,
                 { color: '#14110A', fontFamily: Fonts.sans },
               ]}>
-              Try the 3-Ayah Verification ↑
+              Launch Full Verification →
             </Text>
           </Pressable>
         </View>

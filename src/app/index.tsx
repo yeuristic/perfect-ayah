@@ -74,7 +74,7 @@ export default function LandingScreen() {
           <HowItWorksSection />
         </View>
 
-        <ConclusionSection onNavigate={scrollToSection} />
+        <ConclusionSection />
       </ScrollView>
     </View>
   );

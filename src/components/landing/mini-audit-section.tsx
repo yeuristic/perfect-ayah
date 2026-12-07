@@ -1,13 +1,16 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
 import { MINI_AUDIT_QUESTIONS, UPCOMING_SURAH_PREVIEWS } from '@/data/landing-content';
+import { useResponsiveWidth } from '@/hooks/use-responsive-width';
 import { useTheme } from '@/hooks/use-theme';
 
 export function MiniAuditSection() {
   const theme = useTheme();
-  const { width } = useWindowDimensions();
+  const router = useRouter();
+  const width = useResponsiveWidth();
   const isWide = width >= 820;
   const isCompact = width < 480;
 
@@ -161,22 +164,41 @@ export function MiniAuditSection() {
                 </View>
               </View>
 
-              <Pressable
-                accessibilityRole="button"
-                onPress={handleRetake}
-                style={({ pressed }) => [
-                  styles.primaryButton,
-                  { backgroundColor: theme.primary },
-                  pressed && styles.pressed,
-                ]}>
-                <Text
-                  style={[
-                    styles.primaryButtonText,
-                    { color: theme.primaryText, fontFamily: Fonts.sans },
+              <View style={styles.resultActionsRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => router.push('/verify')}
+                  style={({ pressed }) => [
+                    styles.primaryButton,
+                    { backgroundColor: theme.primary },
+                    pressed && styles.pressed,
                   ]}>
-                  Retake 3-Ayah Preview
-                </Text>
-              </Pressable>
+                  <Text
+                    style={[
+                      styles.primaryButtonText,
+                      { color: theme.primaryText, fontFamily: Fonts.sans },
+                    ]}>
+                    Launch Full Verification →
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={handleRetake}
+                  style={({ pressed }) => [
+                    styles.secondaryButton,
+                    { borderColor: theme.borderStrong, backgroundColor: theme.surfaceTinted },
+                    pressed && styles.pressed,
+                  ]}>
+                  <Text
+                    style={[
+                      styles.secondaryButtonText,
+                      { color: theme.text, fontFamily: Fonts.sans },
+                    ]}>
+                    Retake 3-Ayah Preview
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           ) : (
             <View style={styles.quizBody}>
@@ -621,6 +643,22 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
   },
   primaryButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  resultActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  secondaryButton: {
+    paddingHorizontal: 22,
+    paddingVertical: 13,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  secondaryButtonText: {
     fontSize: 15,
     fontWeight: '600',
   },

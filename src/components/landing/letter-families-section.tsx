@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
 import { CONFUSED_LETTER_FAMILIES, HARAKAH_RULE_HIGHLIGHTS } from '@/data/landing-content';
+import { useResponsiveWidth } from '@/hooks/use-responsive-width';
 import { useTheme } from '@/hooks/use-theme';
 
 export function LetterFamiliesSection() {
   const theme = useTheme();
-  const { width } = useWindowDimensions();
+  const width = useResponsiveWidth();
   const isWide = width >= 860;
   const isTwoCol = width >= 760;
   const isCompact = width < 480;

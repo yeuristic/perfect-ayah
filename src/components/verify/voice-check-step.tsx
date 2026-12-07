@@ -1,0 +1,691 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { Fonts, Radii, Spacing } from '@/constants/theme';
+import { toArabicIndicNumber } from '@/data/surah-catalog';
+import { useTheme } from '@/hooks/use-theme';
+import type { EngineStatus, ListenStatus, VoiceCheckResult } from '@/hooks/use-tilawa-ayah-check';
+import type { LoadProgress, TrackerState } from '@/services/tilawa/types';
+
+type VoiceCheckStepProps = {
+  surahNumber: number;
+  surahName: string;
+  ayahNumber: number;
+  totalWords: number;
+  previousAyahText: string | null;
+  verifiedAyahCount: number;
+  isSupported: boolean;
+  unsupportedReason: string | null;
+  engineStatus: EngineStatus;
+  listenStatus: ListenStatus;
+  loadProgress: LoadProgress | null;
+  positionState: TrackerState | 'idle';
+  heardWordCount: number;
+  furthestWordIndex: number;
+  audioLevelDb: number;
+  liveMistakeCount: number;
+  errorMessage: string | null;
+  lastResult: VoiceCheckResult | null;
+  onStartListening: () => void;
+  onStopAndEvaluate: () => void;
+  onCancelListening: () => void;
+  onSkipToLetterQuiz: () => void;
+  onFinishSession: () => void;
+};
+
+const STAGE_LABELS: Record<LoadProgress['stage'], string> = {
+  model: 'Downloading offline Tilawa AI model',
+  reference: 'Loading Quran reference index',
+  warmup: 'Warming up WebAssembly AI runtime',
+};
+
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function VoiceCheckStep({
+  surahNumber,
+  surahName,
+  ayahNumber,
+  totalWords,
+  previousAyahText,
+  verifiedAyahCount,
+  isSupported,
+  unsupportedReason,
+  engineStatus,
+  listenStatus,
+  loadProgress,
+  positionState,
+  heardWordCount,
+  furthestWordIndex,
+  audioLevelDb,
+  liveMistakeCount,
+  errorMessage,
+  lastResult,
+  onStartListening,
+  onStopAndEvaluate,
+  onCancelListening,
+  onSkipToLetterQuiz,
+  onFinishSession,
+}: VoiceCheckStepProps) {
+  const theme = useTheme();
+  const [showPrevCue, setShowPrevCue] = useState(false);
+
+  useEffect(() => {
+    setShowPrevCue(false);
+  }, [surahNumber, ayahNumber]);
+
+  const isListening = listenStatus === 'listening';
+  const isStarting = listenStatus === 'starting';
+  const isChecking = listenStatus === 'checking';
+  const levelRatio = isListening ? Math.max(0.08, Math.min(1, (audioLevelDb + 55) / 45)) : 0;
+
+  const progressWords = Math.max(heardWordCount, furthestWordIndex);
+
+  const getTrackerStatusText = () => {
+    if (isStarting) return 'Preparing microphone & offline AI...';
+    if (isChecking) return 'Evaluating your recitation...';
+    if (!isListening) return 'Tap Start Reciting and recite from memory';
+    if (positionState === 'locked') {
+      return `Tracking · ${Math.min(progressWords, totalWords)} / ${totalWords} words recognized`;
+    }
+    if (positionState === 'ambiguous') return 'Matching verse opening...';
+    if (positionState === 'lost') return 'Listening — please repeat clearly from the start';
+    return 'Listening — recite when ready...';
+  };
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.stepTopBar}>
+        <View style={[styles.stepBadge, { backgroundColor: theme.primarySoft }]}>
+          <Text style={[styles.stepBadgeText, { color: theme.primary, fontFamily: Fonts.sans }]}>
+            STEP 1 OF 2 · VOICE RECITATION
+          </Text>
+        </View>
+
+        {verifiedAyahCount > 0 && (
+          <View style={[styles.countBadge, { backgroundColor: theme.accentSoft }]}>
+            <Text style={[styles.countBadgeText, { color: theme.accent, fontFamily: Fonts.sans }]}>
+              {verifiedAyahCount} {verifiedAyahCount === 1 ? 'Ayah' : 'Ayahs'} Verified
+            </Text>
+          </View>
+        )}
+      </View>
+
+      <View
+        style={[
+          styles.veiledCard,
+          { backgroundColor: theme.surface, borderColor: theme.accent },
+        ]}>
+        <View style={styles.veiledHeader}>
+          <Text style={[styles.surahTitle, { color: theme.text, fontFamily: Fonts.serif }]}>
+            Surah {surahName} · Ayah {ayahNumber}
+          </Text>
+          <Text style={[styles.surahMeta, { color: theme.textMuted, fontFamily: Fonts.sans }]}>
+            Surah {surahNumber} · {totalWords} words
+          </Text>
+        </View>
+
+        <View
+          style={[
+            styles.veiledBox,
+            { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
+          ]}>
+          <View style={[styles.lockCircle, { backgroundColor: theme.primarySoft }]}>
+            <Ionicons name="eye-off-outline" size={24} color={theme.primary} />
+          </View>
+          <Text style={[styles.veiledTitle, { color: theme.text, fontFamily: Fonts.serif }]}>
+            Recite Ayah {ayahNumber} from memory
+          </Text>
+          <Text style={[styles.veiledBody, { color: theme.textSecondary, fontFamily: Fonts.sans }]}>
+            The ayah text stays hidden until your voice recitation is verified by offline AI, then
+            we unlock the letter-by-letter check.
+          </Text>
+        </View>
+
+        {previousAyahText && (
+          <View style={styles.cueSection}>
+            <Pressable
+              onPress={() => setShowPrevCue((prev) => !prev)}
+              style={({ pressed }) => [styles.cueToggle, pressed && styles.pressed]}>
+              <Ionicons
+                name={showPrevCue ? 'chevron-up' : 'help-circle-outline'}
+                size={16}
+                color={theme.primary}
+              />
+              <Text style={[styles.cueToggleText, { color: theme.primary, fontFamily: Fonts.sans }]}>
+                {showPrevCue
+                  ? `Hide previous ayah (Ayah ${ayahNumber - 1})`
+                  : `Need a starting cue? Show Ayah ${ayahNumber - 1}`}
+              </Text>
+            </Pressable>
+
+            {showPrevCue && (
+              <View
+                style={[
+                  styles.cueBox,
+                  { backgroundColor: theme.surfaceTinted, borderColor: theme.borderStrong },
+                ]}>
+                <Text
+                  style={[
+                    styles.cueArabic,
+                    { color: theme.textSecondary, fontFamily: Fonts.uthmani },
+                  ]}>
+                  {previousAyahText}
+                  <Text style={{ color: theme.primary }}>
+                    {` ﴿${toArabicIndicNumber(ayahNumber - 1)}﴾`}
+                  </Text>
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
+      </View>
+
+      {engineStatus === 'loading' && loadProgress ? (
+        <View
+          style={[
+            styles.loadingCard,
+            { backgroundColor: theme.primarySoft, borderColor: theme.primary },
+          ]}>
+          <View style={styles.loadingTop}>
+            <Text style={[styles.loadingTitle, { color: theme.primary, fontFamily: Fonts.sans }]}>
+              {STAGE_LABELS[loadProgress.stage] ?? 'Preparing AI...'}
+            </Text>
+            <Text style={[styles.loadingPct, { color: theme.primary, fontFamily: Fonts.sans }]}>
+              {loadProgress.fromCache
+                ? 'Cached'
+                : loadProgress.total > 0
+                  ? `${formatMb(loadProgress.loaded)} / ${formatMb(loadProgress.total)}`
+                  : `${Math.round(loadProgress.fraction * 100)}%`}
+            </Text>
+          </View>
+          <View style={[styles.progressTrack, { backgroundColor: theme.surface }]}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  backgroundColor: theme.primary,
+                  width: `${Math.max(5, Math.round(loadProgress.fraction * 100))}%`,
+                },
+              ]}
+            />
+          </View>
+          <Text style={[styles.loadingHint, { color: theme.textSecondary, fontFamily: Fonts.sans }]}>
+            Downloaded once and cached offline in your browser.
+          </Text>
+        </View>
+      ) : (
+        <View
+          style={[
+            styles.privacyChip,
+            { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
+          ]}>
+          <Ionicons name="shield-checkmark-outline" size={14} color={theme.primary} />
+          <Text style={[styles.privacyText, { color: theme.textSecondary, fontFamily: Fonts.sans }]}>
+            Powered by Tilawa (tilawa.dev) · 100% offline on your device
+          </Text>
+        </View>
+      )}
+
+      {lastResult && !lastResult.passed && (
+        <View
+          style={[
+            styles.retryBanner,
+            { backgroundColor: theme.errorSoft, borderColor: theme.error },
+          ]}>
+          <Text style={[styles.retryTitle, { color: theme.error, fontFamily: Fonts.sans }]}>
+            {lastResult.reason === 'mistakes'
+              ? 'Tilawa caught a recitation mismatch — the ayah stays hidden.'
+              : `Only ${lastResult.heardWords} of ${lastResult.totalWords} words were captured clearly.`}
+          </Text>
+          <Text style={[styles.retryBody, { color: theme.text, fontFamily: Fonts.sans }]}>
+            Take a breath, recite Ayah {ayahNumber} clearly from the beginning, and tap Done when
+            finished.
+          </Text>
+        </View>
+      )}
+
+      {errorMessage && (
+        <View
+          style={[
+            styles.retryBanner,
+            { backgroundColor: theme.errorSoft, borderColor: theme.error },
+          ]}>
+          <Text style={[styles.retryTitle, { color: theme.error, fontFamily: Fonts.sans }]}>
+            Voice check unavailable
+          </Text>
+          <Text style={[styles.retryBody, { color: theme.text, fontFamily: Fonts.sans }]}>
+            {errorMessage}
+          </Text>
+        </View>
+      )}
+
+      <View
+        style={[
+          styles.controlsCard,
+          { backgroundColor: theme.surface, borderColor: theme.border },
+        ]}>
+        <View style={styles.statusRow}>
+          <View
+            style={[
+              styles.statusDot,
+              {
+                backgroundColor: isListening
+                  ? positionState === 'locked'
+                    ? theme.success
+                    : theme.accent
+                  : theme.textMuted,
+              },
+            ]}
+          />
+          <Text style={[styles.statusText, { color: theme.text, fontFamily: Fonts.sans }]}>
+            {getTrackerStatusText()}
+          </Text>
+          {isListening && liveMistakeCount > 0 && (
+            <View style={[styles.mistakeBadge, { backgroundColor: theme.errorSoft }]}>
+              <Text style={[styles.mistakeBadgeText, { color: theme.error, fontFamily: Fonts.sans }]}>
+                {liveMistakeCount} mismatch
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {isListening && (
+          <View style={[styles.levelTrack, { backgroundColor: theme.surfaceTinted }]}>
+            <View
+              style={[
+                styles.levelFill,
+                { backgroundColor: theme.primary, width: `${Math.round(levelRatio * 100)}%` },
+              ]}
+            />
+          </View>
+        )}
+
+        {!isSupported ? (
+          <View style={styles.unsupportedBox}>
+            <Text style={[styles.retryBody, { color: theme.textSecondary, fontFamily: Fonts.sans }]}>
+              {unsupportedReason ?? 'Voice recognition is unavailable in this environment.'}
+            </Text>
+            <Pressable
+              onPress={onSkipToLetterQuiz}
+              style={({ pressed }) => [
+                styles.primaryActionBtn,
+                { backgroundColor: theme.primary },
+                pressed && styles.pressed,
+              ]}>
+              <Text
+                style={[
+                  styles.primaryActionText,
+                  { color: theme.primaryText, fontFamily: Fonts.sans },
+                ]}>
+                Continue to Letter Verification →
+              </Text>
+            </Pressable>
+          </View>
+        ) : isListening || isStarting || isChecking ? (
+          <View style={styles.activeButtonsRow}>
+            <Pressable
+              disabled={isStarting || isChecking}
+              onPress={onStopAndEvaluate}
+              style={({ pressed }) => [
+                styles.primaryActionBtn,
+                { flex: 1, backgroundColor: isChecking ? theme.borderStrong : theme.primary },
+                pressed && styles.pressed,
+              ]}>
+              {isStarting || isChecking ? (
+                <ActivityIndicator size="small" color={theme.primaryText} />
+              ) : (
+                <Ionicons name="checkmark-circle-outline" size={20} color={theme.primaryText} />
+              )}
+              <Text
+                style={[
+                  styles.primaryActionText,
+                  { color: theme.primaryText, fontFamily: Fonts.sans },
+                ]}>
+                {isStarting
+                  ? 'Starting Mic...'
+                  : isChecking
+                    ? 'Verifying...'
+                    : 'Done — Verify My Recitation'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={onCancelListening}
+              style={({ pressed }) => [
+                styles.cancelBtn,
+                { borderColor: theme.borderStrong, backgroundColor: theme.surfaceTinted },
+                pressed && styles.pressed,
+              ]}>
+              <Text style={[styles.cancelBtnText, { color: theme.text, fontFamily: Fonts.sans }]}>
+                Cancel
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.idleActions}>
+            <Pressable
+              onPress={onStartListening}
+              style={({ pressed }) => [
+                styles.primaryActionBtn,
+                { backgroundColor: theme.primary },
+                pressed && styles.pressed,
+              ]}>
+              <Ionicons name="mic" size={20} color={theme.primaryText} />
+              <Text
+                style={[
+                  styles.primaryActionText,
+                  { color: theme.primaryText, fontFamily: Fonts.sans },
+                ]}>
+                {lastResult && !lastResult.passed ? 'Try Reciting Again' : 'Start Reciting'}
+              </Text>
+            </Pressable>
+
+            {(errorMessage || (lastResult && !lastResult.passed)) && (
+              <Pressable
+                onPress={onSkipToLetterQuiz}
+                style={({ pressed }) => [
+                  styles.secondaryBtn,
+                  { borderColor: theme.borderStrong, backgroundColor: theme.surfaceTinted },
+                  pressed && styles.pressed,
+                ]}>
+                <Text
+                  style={[
+                    styles.secondaryBtnText,
+                    { color: theme.textSecondary, fontFamily: Fonts.sans },
+                  ]}>
+                  Continue Without Mic →
+                </Text>
+              </Pressable>
+            )}
+
+            {verifiedAyahCount > 0 && (
+              <Pressable
+                onPress={onFinishSession}
+                style={({ pressed }) => [styles.finishLink, pressed && styles.pressed]}>
+                <Text
+                  style={[
+                    styles.finishLinkText,
+                    { color: theme.textMuted, fontFamily: Fonts.sans },
+                  ]}>
+                  Finish Session ({verifiedAyahCount} verified)
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    gap: Spacing.three,
+  },
+  stepTopBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  stepBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  stepBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  countBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  countBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  veiledCard: {
+    borderRadius: Radii.xl,
+    borderWidth: 1.5,
+    padding: Spacing.three,
+    gap: Spacing.three,
+  },
+  veiledHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  surahTitle: {
+    fontSize: 26,
+    fontWeight: '600',
+    lineHeight: 32,
+  },
+  surahMeta: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  veiledBox: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.four,
+    alignItems: 'center',
+    gap: 10,
+  },
+  lockCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  veiledTitle: {
+    fontSize: 22,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  veiledBody: {
+    fontSize: 14.5,
+    lineHeight: 22,
+    textAlign: 'center',
+    maxWidth: 460,
+  },
+  cueSection: {
+    gap: 10,
+  },
+  cueToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 4,
+  },
+  cueToggleText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  cueBox: {
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    padding: 14,
+  },
+  cueArabic: {
+    fontSize: 22,
+    lineHeight: 42,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+  loadingCard: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: 14,
+    gap: 8,
+  },
+  loadingTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  loadingTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  loadingPct: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  progressTrack: {
+    height: 7,
+    borderRadius: 99,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 99,
+  },
+  loadingHint: {
+    fontSize: 12,
+  },
+  privacyChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  privacyText: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  retryBanner: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: 14,
+    gap: 4,
+  },
+  retryTitle: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    writingDirection: 'ltr',
+    textAlign: 'left',
+  },
+  retryBody: {
+    fontSize: 14,
+    lineHeight: 20,
+    writingDirection: 'ltr',
+    textAlign: 'left',
+  },
+  controlsCard: {
+    borderRadius: Radii.xl,
+    borderWidth: 1,
+    padding: Spacing.three,
+    gap: 12,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  statusDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+  },
+  statusText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '600',
+    writingDirection: 'ltr',
+    textAlign: 'left',
+  },
+  mistakeBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  mistakeBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  levelTrack: {
+    height: 5,
+    borderRadius: 99,
+    overflow: 'hidden',
+  },
+  levelFill: {
+    height: '100%',
+    borderRadius: 99,
+  },
+  unsupportedBox: {
+    gap: 10,
+  },
+  activeButtonsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  idleActions: {
+    gap: 10,
+  },
+  primaryActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 15,
+    paddingHorizontal: 18,
+    borderRadius: Radii.pill,
+  },
+  primaryActionText: {
+    fontSize: 15.5,
+    fontWeight: '700',
+  },
+  cancelBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelBtnText: {
+    fontSize: 14.5,
+    fontWeight: '600',
+  },
+  secondaryBtn: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  secondaryBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  finishLink: {
+    alignSelf: 'center',
+    paddingVertical: 6,
+  },
+  finishLinkText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    textDecorationLine: 'underline',
+  },
+  pressed: {
+    opacity: 0.8,
+  },
+});
