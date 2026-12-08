@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { MemorizedSurahPicker } from '@/components/verify/memorized-surah-picker';
 import { Fonts, Radii, Spacing } from '@/constants/theme';
+import { getQariById, QARI_CATALOG, type QariId } from '@/data/reciters';
 import { getSurahByNumber, SURAH_CATALOG } from '@/data/surah-catalog';
 import { useTheme } from '@/hooks/use-theme';
 import type { TilawaTier } from '@/services/tilawa/types';
@@ -21,6 +22,8 @@ type ModeSetupProps = {
   onSaveMemorizedSurahs: (surahNumbers: number[]) => Promise<void>;
   tier: TilawaTier;
   onChangeTier: (tier: TilawaTier) => void;
+  selectedQari: QariId;
+  onChangeQari: (qari: QariId) => void;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
   onStartSpecific: () => void;
@@ -38,6 +41,8 @@ export function ModeSetup({
   onSaveMemorizedSurahs,
   tier,
   onChangeTier,
+  selectedQari,
+  onChangeQari,
   canInstallPwa,
   onInstallPwa,
   onStartSpecific,
@@ -49,6 +54,7 @@ export function ModeSetup({
   const [isEditingMemorized, setIsEditingMemorized] = useState(false);
 
   const currentSurahInfo = getSurahByNumber(selectedSurah) ?? SURAH_CATALOG[0];
+  const activeQariInfo = getQariById(selectedQari);
 
   const visibleSurahs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -513,6 +519,66 @@ export function ModeSetup({
 
       <View
         style={[
+          styles.qariCard,
+          { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
+        ]}>
+        <View style={styles.qariHeader}>
+          <View style={styles.qariHeaderText}>
+            <Text style={[styles.tierLabel, { color: theme.text, fontFamily: Fonts.sans }]}>
+              Recitation Qari (Previous Ayah Cue)
+            </Text>
+            <Text style={[styles.tierHint, { color: theme.textSecondary, fontFamily: Fonts.sans }]}>
+              {activeQariInfo.name} ({activeQariInfo.style}) · {activeQariInfo.description}
+            </Text>
+          </View>
+          <Ionicons name="volume-high-outline" size={18} color={theme.primary} />
+        </View>
+
+        <View style={styles.qariPillsWrap}>
+          {QARI_CATALOG.map((qari) => {
+            const active = qari.id === selectedQari;
+            return (
+              <Pressable
+                key={qari.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => onChangeQari(qari.id)}
+                style={({ pressed }) => [
+                  styles.qariPill,
+                  {
+                    backgroundColor: active ? theme.primary : theme.surface,
+                    borderColor: active ? theme.primary : theme.borderStrong,
+                  },
+                  pressed && styles.pressed,
+                ]}>
+                <Text
+                  style={[
+                    styles.qariPillName,
+                    {
+                      color: active ? theme.primaryText : theme.text,
+                      fontFamily: Fonts.sans,
+                    },
+                  ]}>
+                  {qari.shortName}
+                </Text>
+                <Text
+                  style={[
+                    styles.qariPillStyle,
+                    {
+                      color: active ? theme.primaryText : theme.textMuted,
+                      fontFamily: Fonts.sans,
+                    },
+                  ]}>
+                  {qari.style}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <View
+        style={[
           styles.tierCard,
           { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
         ]}>
@@ -811,6 +877,44 @@ const styles = StyleSheet.create({
   },
   editListBtnText: {
     fontSize: 14,
+    fontWeight: '600',
+  },
+  qariCard: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: 14,
+    gap: 10,
+  },
+  qariHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  qariHeaderText: {
+    flex: 1,
+    gap: 2,
+  },
+  qariPillsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  qariPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  qariPillName: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  qariPillStyle: {
+    fontSize: 11,
     fontWeight: '600',
   },
   tierCard: {

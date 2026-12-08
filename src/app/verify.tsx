@@ -14,16 +14,25 @@ import { ModeSetup, type VerifyMode } from '@/components/verify/mode-setup';
 import { SessionSummary } from '@/components/verify/session-summary';
 import { VoiceCheckStep } from '@/components/verify/voice-check-step';
 import { Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
+import { getPreviousAyahNumbers } from '@/data/duplicate-ayahs';
+import { DEFAULT_QARI_ID, type QariId } from '@/data/reciters';
 import { getSurahByNumber } from '@/data/surah-catalog';
 import { usePwaInstall } from '@/hooks/use-pwa-install';
+import { useRecitationPlayer } from '@/hooks/use-recitation-player';
 import { useTheme } from '@/hooks/use-theme';
 import { useTilawaAyahCheck } from '@/hooks/use-tilawa-ayah-check';
 import type { TilawaTier } from '@/services/tilawa/types';
 import { generateAyahQuestions, type AyahLetterQuestion } from '@/utils/letter-quiz';
 import { loadMemorizedSurahs, saveMemorizedSurahs } from '@/utils/memorized-storage';
 import { loadSurahAyahs, type UthmaniAyah } from '@/utils/quran-text';
+import { loadSelectedQari, saveSelectedQari } from '@/utils/reciter-storage';
 
 type VerifyStage = 'setup' | 'loading-ayah' | 'voice-check' | 'letter-quiz' | 'ayah-complete' | 'summary';
+
+export type PreviousAyahCue = {
+  ayahNumber: number;
+  text: string;
+};
 
 type ActiveAyahContext = {
   surahNumber: number;
@@ -31,10 +40,23 @@ type ActiveAyahContext = {
   ayahNumber: number;
   ayahText: string;
   totalWords: number;
-  previousAyahText: string | null;
+  previousAyahs: PreviousAyahCue[];
   questions: AyahLetterQuestion[];
   voiceVerified: boolean;
 };
+
+function buildPreviousAyahCues(
+  surahNum: number,
+  ayahNum: number,
+  ayahs: UthmaniAyah[]
+): PreviousAyahCue[] {
+  return getPreviousAyahNumbers(surahNum, ayahNum)
+    .map((num) => {
+      const text = ayahs[num - 1]?.rawText;
+      return text ? { ayahNumber: num, text } : null;
+    })
+    .filter((item): item is PreviousAyahCue => item !== null);
+}
 
 export default function VerifyScreen() {
   const theme = useTheme();
@@ -42,6 +64,8 @@ export default function VerifyScreen() {
   const insets = useSafeAreaInsets();
   const { canInstall, promptInstall } = usePwaInstall();
   const tilawa = useTilawaAyahCheck();
+  const recitationPlayer = useRecitationPlayer();
+  const stopRecitation = recitationPlayer.stop;
 
   const [mode, setMode] = useState<VerifyMode>('specific');
   const [selectedSurah, setSelectedSurah] = useState<number>(1);
@@ -49,6 +73,7 @@ export default function VerifyScreen() {
   const [memorizedSurahs, setMemorizedSurahs] = useState<number[] | null>(null);
   const [loadingStorage, setLoadingStorage] = useState(true);
   const [tier, setTier] = useState<TilawaTier>('lite');
+  const [selectedQari, setSelectedQari] = useState<QariId>(DEFAULT_QARI_ID);
 
   const [stage, setStage] = useState<VerifyStage>('setup');
   const [activeAyah, setActiveAyah] = useState<ActiveAyahContext | null>(null);
@@ -59,10 +84,11 @@ export default function VerifyScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    loadMemorizedSurahs()
-      .then((saved) => {
+    Promise.all([loadMemorizedSurahs(), loadSelectedQari()])
+      .then(([saved, savedQari]) => {
         if (!cancelled) {
           setMemorizedSurahs(saved);
+          setSelectedQari(savedQari);
           setLoadingStorage(false);
         }
       })
@@ -77,8 +103,24 @@ export default function VerifyScreen() {
     };
   }, []);
 
+  useEffect(() => {
+    if (stage !== 'voice-check') {
+      stopRecitation();
+    }
+  }, [stage, stopRecitation]);
+
+  const handleChangeQari = useCallback(
+    (nextQari: QariId) => {
+      stopRecitation();
+      setSelectedQari(nextQari);
+      void saveSelectedQari(nextQari);
+    },
+    [stopRecitation]
+  );
+
   const prepareSpecificAyah = useCallback(
     async (surahNum: number, ayahNum: number) => {
+      stopRecitation();
       setStage('loading-ayah');
       setLoadError(null);
       tilawa.clearResult();
@@ -91,7 +133,7 @@ export default function VerifyScreen() {
         }
 
         const surahName = getSurahByNumber(surahNum)?.name ?? `Surah ${surahNum}`;
-        const prevAyah = ayahNum > 1 ? ayahs[ayahNum - 2]?.rawText ?? null : null;
+        const previousAyahs = buildPreviousAyahCues(surahNum, ayahNum, ayahs);
         const questions = generateAyahQuestions(surahNum, surahName, ayahNum, target.rawText);
 
         setActiveAyah({
@@ -100,7 +142,7 @@ export default function VerifyScreen() {
           ayahNumber: ayahNum,
           ayahText: target.rawText,
           totalWords: target.words.length,
-          previousAyahText: prevAyah,
+          previousAyahs,
           questions,
           voiceVerified: false,
         });
@@ -110,7 +152,7 @@ export default function VerifyScreen() {
         setStage('setup');
       }
     },
-    [tilawa]
+    [stopRecitation, tilawa]
   );
 
   const prepareRandomAyah = useCallback(
@@ -118,6 +160,7 @@ export default function VerifyScreen() {
       const pool = overridePool ?? memorizedSurahs ?? [];
       if (pool.length === 0) return;
 
+      stopRecitation();
       setStage('loading-ayah');
       setLoadError(null);
       tilawa.clearResult();
@@ -163,7 +206,7 @@ export default function VerifyScreen() {
         const ayahs = loadedMap.get(chosen.surah)!;
         const target = ayahs[chosen.ayah - 1]!;
         const surahName = getSurahByNumber(chosen.surah)?.name ?? `Surah ${chosen.surah}`;
-        const prevAyah = chosen.ayah > 1 ? ayahs[chosen.ayah - 2]?.rawText ?? null : null;
+        const previousAyahs = buildPreviousAyahCues(chosen.surah, chosen.ayah, ayahs);
         const questions = generateAyahQuestions(
           chosen.surah,
           surahName,
@@ -177,7 +220,7 @@ export default function VerifyScreen() {
           ayahNumber: chosen.ayah,
           ayahText: target.rawText,
           totalWords: target.words.length,
-          previousAyahText: prevAyah,
+          previousAyahs,
           questions,
           voiceVerified: false,
         });
@@ -187,7 +230,7 @@ export default function VerifyScreen() {
         setStage('setup');
       }
     },
-    [memorizedSurahs, tilawa]
+    [memorizedSurahs, stopRecitation, tilawa]
   );
 
   // Transition automatically when tilawa.lastResult passes (either auto-complete or manual stop)
@@ -216,6 +259,7 @@ export default function VerifyScreen() {
 
   const handleSkipToLetterQuiz = () => {
     if (!activeAyah) return;
+    stopRecitation();
     if (activeAyah.questions.length > 0) {
       setStage('letter-quiz');
     } else {
@@ -270,6 +314,7 @@ export default function VerifyScreen() {
       return;
     }
 
+    stopRecitation();
     void tilawa.cancelListening();
     if (records.length > 0 && stage !== 'summary') {
       setStage('summary');
@@ -366,6 +411,8 @@ export default function VerifyScreen() {
                 }}
                 tier={tier}
                 onChangeTier={setTier}
+                selectedQari={selectedQari}
+                onChangeQari={handleChangeQari}
                 canInstallPwa={canInstall}
                 onInstallPwa={() => void promptInstall()}
                 onStartSpecific={() => {
@@ -395,8 +442,22 @@ export default function VerifyScreen() {
               surahName={activeAyah.surahName}
               ayahNumber={activeAyah.ayahNumber}
               totalWords={activeAyah.totalWords}
-              previousAyahText={activeAyah.previousAyahText}
+              previousAyahs={activeAyah.previousAyahs}
               verifiedAyahCount={records.length}
+              selectedQari={selectedQari}
+              onChangeQari={handleChangeQari}
+              audioStatus={recitationPlayer.status}
+              playingAyahNumber={recitationPlayer.activeAyahNumber}
+              audioError={recitationPlayer.errorMessage}
+              isAudioSupported={recitationPlayer.isSupported}
+              onPlayPreviousAyahs={() =>
+                void recitationPlayer.playAyahs(
+                  activeAyah.surahNumber,
+                  activeAyah.previousAyahs.map((item) => item.ayahNumber),
+                  selectedQari
+                )
+              }
+              onStopPreviousAyahs={stopRecitation}
               isSupported={tilawa.isSupported}
               unsupportedReason={tilawa.unsupportedReason}
               engineStatus={tilawa.engineStatus}
@@ -409,18 +470,22 @@ export default function VerifyScreen() {
               liveMistakeCount={tilawa.liveMistakeCount}
               errorMessage={tilawa.errorMessage}
               lastResult={tilawa.lastResult}
-              onStartListening={() =>
+              onStartListening={() => {
+                stopRecitation();
                 void tilawa.startListening(
                   activeAyah.surahNumber,
                   activeAyah.ayahNumber,
                   activeAyah.totalWords,
                   tier
-                )
-              }
+                );
+              }}
               onStopAndEvaluate={() => void tilawa.stopAndEvaluate()}
               onCancelListening={() => void tilawa.cancelListening()}
               onSkipToLetterQuiz={handleSkipToLetterQuiz}
-              onFinishSession={() => setStage('summary')}
+              onFinishSession={() => {
+                stopRecitation();
+                setStage('summary');
+              }}
             />
           )}
 

@@ -1,0 +1,66 @@
+{
+  "environment": "production",
+  "syncedAt": "2026-12-08T04:35:21.174Z",
+  "bundles": [
+    {
+      "id": "juz-1-5",
+      "file": "/recitations/juz-1-5.json",
+      "surahRange": [
+        1,
+        4
+      ],
+      "surahCount": 4,
+      "ayahCount": 669,
+      "bytes": 44209
+    },
+    {
+      "id": "juz-6-24",
+      "file": "/recitations/juz-6-24.json",
+      "surahRange": [
+        5,
+        40
+      ],
+      "surahCount": 36,
+      "ayahCount": 3549,
+      "bytes": 234002
+    },
+    {
+      "id": "juz-25-30",
+      "file": "/recitations/juz-25-30.json",
+      "surahRange": [
+        41,
+        114
+      ],
+      "surahCount": 74,
+      "ayahCount": 2018,
+      "bytes": 137588
+    }
+  ],
+  "reciters": {
+    "husary-muallim": {
+      "recitationId": 12,
+      "reciterName": "Mahmoud Khalil Al-Husary",
+      "style": "Muallim"
+    },
+    "hani-rifai": {
+      "recitationId": 5,
+      "reciterName": "Hani ar-Rifai",
+      "style": "Murattal"
+    },
+    "alafasy": {
+      "recitationId": 7,
+      "reciterName": "Mishari Rashid al-`Afasy",
+      "style": "Murattal"
+    },
+    "minshawi": {
+      "recitationId": 9,
+      "reciterName": "Mohamed Siddiq al-Minshawi",
+      "style": "Murattal"
+    },
+    "abdulbaset": {
+      "recitationId": 2,
+      "reciterName": "AbdulBaset AbdulSamad",
+      "style": "Murattal"
+    }
+  }
+}

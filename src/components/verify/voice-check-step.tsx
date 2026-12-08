@@ -3,18 +3,33 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Fonts, Radii, Spacing } from '@/constants/theme';
+import { getQariById, QARI_CATALOG, type QariId } from '@/data/reciters';
 import { toArabicIndicNumber } from '@/data/surah-catalog';
 import { useTheme } from '@/hooks/use-theme';
 import type { EngineStatus, ListenStatus, VoiceCheckResult } from '@/hooks/use-tilawa-ayah-check';
+import type { RecitationPlaybackStatus } from '@/services/recitation/types';
 import type { LoadProgress, TrackerState } from '@/services/tilawa/types';
+
+export type PreviousAyahItem = {
+  ayahNumber: number;
+  text: string;
+};
 
 type VoiceCheckStepProps = {
   surahNumber: number;
   surahName: string;
   ayahNumber: number;
   totalWords: number;
-  previousAyahText: string | null;
+  previousAyahs: PreviousAyahItem[];
   verifiedAyahCount: number;
+  selectedQari: QariId;
+  onChangeQari: (qari: QariId) => void;
+  audioStatus: RecitationPlaybackStatus;
+  playingAyahNumber: number | null;
+  audioError: string | null;
+  isAudioSupported: boolean;
+  onPlayPreviousAyahs: () => void;
+  onStopPreviousAyahs: () => void;
   isSupported: boolean;
   unsupportedReason: string | null;
   engineStatus: EngineStatus;
@@ -49,8 +64,16 @@ export function VoiceCheckStep({
   surahName,
   ayahNumber,
   totalWords,
-  previousAyahText,
+  previousAyahs,
   verifiedAyahCount,
+  selectedQari,
+  onChangeQari,
+  audioStatus,
+  playingAyahNumber,
+  audioError,
+  isAudioSupported,
+  onPlayPreviousAyahs,
+  onStopPreviousAyahs,
   isSupported,
   unsupportedReason,
   engineStatus,
@@ -70,15 +93,20 @@ export function VoiceCheckStep({
   onFinishSession,
 }: VoiceCheckStepProps) {
   const theme = useTheme();
-  const [showPrevCue, setShowPrevCue] = useState(false);
+  const [showQariPicker, setShowQariPicker] = useState(false);
 
   useEffect(() => {
-    setShowPrevCue(false);
+    setShowQariPicker(false);
   }, [surahNumber, ayahNumber]);
+
+  const activeQari = getQariById(selectedQari);
+  const isAudioLoading = audioStatus === 'loading';
+  const isAudioPlaying = audioStatus === 'playing';
 
   const isListening = listenStatus === 'listening';
   const isStarting = listenStatus === 'starting';
   const isChecking = listenStatus === 'checking';
+  const isMicBusy = isListening || isStarting || isChecking;
   const levelRatio = isListening ? Math.max(0.08, Math.min(1, (audioLevelDb + 55) / 45)) : 0;
 
   const progressWords = Math.max(heardWordCount, furthestWordIndex);
@@ -144,40 +172,188 @@ export function VoiceCheckStep({
           </Text>
         </View>
 
-        {previousAyahText && (
+        {previousAyahs.length > 0 && (
           <View style={styles.cueSection}>
-            <Pressable
-              onPress={() => setShowPrevCue((prev) => !prev)}
-              style={({ pressed }) => [styles.cueToggle, pressed && styles.pressed]}>
-              <Ionicons
-                name={showPrevCue ? 'chevron-up' : 'help-circle-outline'}
-                size={16}
-                color={theme.primary}
-              />
-              <Text style={[styles.cueToggleText, { color: theme.primary, fontFamily: Fonts.sans }]}>
-                {showPrevCue
-                  ? `Hide previous ayah (Ayah ${ayahNumber - 1})`
-                  : `Need a starting cue? Show Ayah ${ayahNumber - 1}`}
-              </Text>
-            </Pressable>
-
-            {showPrevCue && (
-              <View
-                style={[
-                  styles.cueBox,
-                  { backgroundColor: theme.surfaceTinted, borderColor: theme.borderStrong },
-                ]}>
-                <Text
-                  style={[
-                    styles.cueArabic,
-                    { color: theme.textSecondary, fontFamily: Fonts.uthmani },
-                  ]}>
-                  {previousAyahText}
-                  <Text style={{ color: theme.primary }}>
-                    {` ﴿${toArabicIndicNumber(ayahNumber - 1)}﴾`}
-                  </Text>
+            <View style={styles.cueHeaderRow}>
+              <View style={styles.cueHeaderTitleRow}>
+                <Ionicons name="book-outline" size={15} color={theme.primary} />
+                <Text style={[styles.cueHeadingText, { color: theme.text, fontFamily: Fonts.sans }]}>
+                  {previousAyahs.length === 2
+                    ? `Previous 2 Ayahs · Ayahs ${previousAyahs[0].ayahNumber}–${previousAyahs[1].ayahNumber}`
+                    : `Previous Ayah · Ayah ${previousAyahs[0].ayahNumber}`}
                 </Text>
               </View>
+
+              {previousAyahs.length === 2 && (
+                <View style={[styles.contextBadge, { backgroundColor: theme.accentSoft }]}>
+                  <Text
+                    style={[
+                      styles.contextBadgeText,
+                      { color: theme.accent, fontFamily: Fonts.sans },
+                    ]}>
+                    Repeated verse context
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            <View
+              style={[
+                styles.cueBox,
+                { backgroundColor: theme.surfaceTinted, borderColor: theme.borderStrong },
+              ]}>
+              {previousAyahs.map((item, idx) => {
+                const isItemPlaying =
+                  previousAyahs.length === 2 &&
+                  (isAudioPlaying || isAudioLoading) &&
+                  playingAyahNumber === item.ayahNumber;
+
+                return (
+                  <View
+                    key={item.ayahNumber}
+                    style={[
+                      styles.cueAyahBlock,
+                      idx > 0 && {
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: theme.border,
+                        paddingTop: 10,
+                      },
+                      isItemPlaying && {
+                        backgroundColor: theme.primarySoft,
+                        borderRadius: Radii.sm,
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                      },
+                    ]}>
+                    <Text
+                      style={[
+                        styles.cueArabic,
+                        { color: theme.textSecondary, fontFamily: Fonts.uthmani },
+                        isItemPlaying && { color: theme.text },
+                      ]}>
+                      {item.text}
+                      <Text style={{ color: theme.primary }}>
+                        {` ﴿${toArabicIndicNumber(item.ayahNumber)}﴾`}
+                      </Text>
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+
+            <View style={styles.audioControlsRow}>
+              <Pressable
+                disabled={isMicBusy || !isAudioSupported}
+                accessibilityRole="button"
+                onPress={isAudioPlaying || isAudioLoading ? onStopPreviousAyahs : onPlayPreviousAyahs}
+                style={({ pressed }) => [
+                  styles.playCueBtn,
+                  {
+                    backgroundColor: isAudioPlaying ? theme.primary : theme.primarySoft,
+                    borderColor: theme.primary,
+                    opacity: isMicBusy || !isAudioSupported ? 0.5 : 1,
+                  },
+                  pressed && !isMicBusy && isAudioSupported && styles.pressed,
+                ]}>
+                {isAudioLoading ? (
+                  <ActivityIndicator size="small" color={theme.primary} />
+                ) : (
+                  <Ionicons
+                    name={isAudioPlaying ? 'stop' : 'volume-high-outline'}
+                    size={16}
+                    color={isAudioPlaying ? theme.primaryText : theme.primary}
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.playCueBtnText,
+                    {
+                      color: isAudioPlaying ? theme.primaryText : theme.primary,
+                      fontFamily: Fonts.sans,
+                    },
+                  ]}>
+                  {isAudioLoading
+                    ? 'Loading Audio...'
+                    : isAudioPlaying
+                      ? `Stop · Playing Ayah ${playingAyahNumber ?? previousAyahs[0].ayahNumber}`
+                      : previousAyahs.length === 2
+                        ? 'Play Both Ayahs'
+                        : 'Play Recitation'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setShowQariPicker((prev) => !prev)}
+                style={({ pressed }) => [
+                  styles.qariChipBtn,
+                  {
+                    backgroundColor: theme.surfaceTinted,
+                    borderColor: showQariPicker ? theme.primary : theme.borderStrong,
+                  },
+                  pressed && styles.pressed,
+                ]}>
+                <Ionicons name="person-outline" size={14} color={theme.textSecondary} />
+                <Text
+                  style={[
+                    styles.qariChipText,
+                    { color: theme.textSecondary, fontFamily: Fonts.sans },
+                  ]}>
+                  {activeQari.shortName} ({activeQari.style})
+                </Text>
+                <Ionicons
+                  name={showQariPicker ? 'chevron-up' : 'chevron-down'}
+                  size={14}
+                  color={theme.textMuted}
+                />
+              </Pressable>
+            </View>
+
+            {showQariPicker && (
+              <View
+                style={[
+                  styles.qariDrawer,
+                  { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
+                ]}>
+                {QARI_CATALOG.map((qari) => {
+                  const active = qari.id === selectedQari;
+                  return (
+                    <Pressable
+                      key={qari.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => {
+                        onChangeQari(qari.id);
+                        setShowQariPicker(false);
+                      }}
+                      style={({ pressed }) => [
+                        styles.qariOptionPill,
+                        {
+                          backgroundColor: active ? theme.primary : theme.surface,
+                          borderColor: active ? theme.primary : theme.borderStrong,
+                        },
+                        pressed && styles.pressed,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.qariOptionText,
+                          {
+                            color: active ? theme.primaryText : theme.text,
+                            fontFamily: Fonts.sans,
+                          },
+                        ]}>
+                        {qari.shortName} · {qari.style}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+
+            {audioError && (
+              <Text style={[styles.audioErrorText, { color: theme.error, fontFamily: Fonts.sans }]}>
+                {audioError}
+              </Text>
             )}
           </View>
         )}
@@ -502,27 +678,101 @@ const styles = StyleSheet.create({
   cueSection: {
     gap: 10,
   },
-  cueToggle: {
+  cueHeaderRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  cueHeaderTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 6,
-    paddingVertical: 4,
   },
-  cueToggleText: {
+  cueHeadingText: {
     fontSize: 13.5,
-    fontWeight: '600',
+    fontWeight: '700',
+  },
+  contextBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  contextBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   cueBox: {
     borderRadius: Radii.md,
     borderWidth: 1,
     padding: 14,
+    gap: 10,
+  },
+  cueAyahBlock: {
+    width: '100%',
   },
   cueArabic: {
     fontSize: 22,
     lineHeight: 42,
     textAlign: 'right',
     writingDirection: 'rtl',
+  },
+  audioControlsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  playCueBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  playCueBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  qariChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  qariChipText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  qariDrawer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+    padding: 10,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+  },
+  qariOptionPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  qariOptionText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  audioErrorText: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontWeight: '500',
   },
   loadingCard: {
     borderRadius: Radii.lg,

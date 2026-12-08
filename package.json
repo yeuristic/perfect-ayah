@@ -42,6 +42,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "build:tilawa": "node scripts/build-tilawa-web.mjs",
+    "sync:recitations": "node scripts/sync-qf-recitations.mjs",
     "web": "node scripts/build-tilawa-web.mjs && expo start --web",
     "build:web": "node scripts/build-tilawa-web.mjs && expo export -p web",
     "lint": "expo lint"
