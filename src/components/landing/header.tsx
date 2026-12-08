@@ -144,18 +144,6 @@ export function Header({ onNavigate }: HeaderProps) {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Open settings"
-            onPress={() => router.push('/settings')}
-            style={({ pressed }) => [
-              styles.settingsBtn,
-              { borderColor: theme.borderStrong, backgroundColor: theme.surface },
-              pressed && styles.pressed,
-            ]}>
-            <Ionicons name="settings-outline" size={18} color={theme.text} />
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
             onPress={handleOpenAppPress}
             style={({ pressed }) => [
               styles.ctaButton,
@@ -315,14 +303,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-  },
-  settingsBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   navLinks: {
     flexDirection: 'row',
