@@ -19,6 +19,10 @@ const QUICK_JUZ_AMMA = [
   ...Array.from({ length: 37 }, (_, idx) => 78 + idx),
 ];
 
+function matchesPreset(selectedSet: Set<number>, preset: number[]): boolean {
+  return selectedSet.size === preset.length && preset.every((n) => selectedSet.has(n));
+}
+
 export function MemorizedSurahPicker({
   initialSelection,
   submitLabel,
@@ -30,6 +34,8 @@ export function MemorizedSurahPicker({
   const [searchQuery, setSearchQuery] = useState('');
 
   const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const isLastTenActive = matchesPreset(selectedSet, QUICK_LAST_TEN);
+  const isJuzAmmaActive = matchesPreset(selectedSet, QUICK_JUZ_AMMA);
 
   const filteredSurahs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -71,25 +77,43 @@ export function MemorizedSurahPicker({
 
       <View style={styles.presetsRow}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: isLastTenActive }}
           onPress={() => applyPreset(QUICK_LAST_TEN)}
           style={({ pressed }) => [
             styles.presetChip,
-            { backgroundColor: theme.primarySoft, borderColor: theme.primary },
+            {
+              backgroundColor: isLastTenActive ? theme.primarySoft : theme.surface,
+              borderColor: isLastTenActive ? theme.primary : theme.borderStrong,
+            },
             pressed && styles.pressed,
           ]}>
-          <Text style={[styles.presetChipText, { color: theme.primary, fontFamily: Fonts.sans }]}>
+          <Text
+            style={[
+              styles.presetChipText,
+              { color: isLastTenActive ? theme.primary : theme.text, fontFamily: Fonts.sans },
+            ]}>
             Al-Fatihah + Last 10
           </Text>
         </Pressable>
 
         <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: isJuzAmmaActive }}
           onPress={() => applyPreset(QUICK_JUZ_AMMA)}
           style={({ pressed }) => [
             styles.presetChip,
-            { backgroundColor: theme.surface, borderColor: theme.borderStrong },
+            {
+              backgroundColor: isJuzAmmaActive ? theme.primarySoft : theme.surface,
+              borderColor: isJuzAmmaActive ? theme.primary : theme.borderStrong,
+            },
             pressed && styles.pressed,
           ]}>
-          <Text style={[styles.presetChipText, { color: theme.text, fontFamily: Fonts.sans }]}>
+          <Text
+            style={[
+              styles.presetChipText,
+              { color: isJuzAmmaActive ? theme.primary : theme.text, fontFamily: Fonts.sans },
+            ]}>
             All Juz &apos;Amma (78–114)
           </Text>
         </Pressable>

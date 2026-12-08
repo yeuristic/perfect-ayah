@@ -11,7 +11,6 @@ import {
   View,
 } from 'react-native';
 
-import { MemorizedSurahPicker } from '@/components/verify/memorized-surah-picker';
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { getQariById, type QariId } from '@/data/reciters';
 import { getSurahByNumber, SURAH_CATALOG } from '@/data/surah-catalog';
@@ -21,15 +20,173 @@ import type { TilawaTier } from '@/services/tilawa/types';
 
 export type VerifyMode = 'specific' | 'random';
 
+export function VerifyModeTabs({
+  mode,
+  onChangeMode,
+}: {
+  mode: VerifyMode;
+  onChangeMode: (mode: VerifyMode) => void;
+}) {
+  const theme = useTheme();
+
+  return (
+    <View
+      style={[
+        styles.modeTabs,
+        { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
+      ]}>
+      <Pressable
+        accessibilityRole="tab"
+        accessibilityState={{ selected: mode === 'specific' }}
+        onPress={() => onChangeMode('specific')}
+        style={({ pressed }) => [
+          styles.modeTab,
+          mode === 'specific' && {
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderWidth: 1,
+          },
+          pressed && styles.pressed,
+        ]}>
+        <Ionicons
+          name="book-outline"
+          size={16}
+          color={mode === 'specific' ? theme.primary : theme.textSecondary}
+        />
+        <Text
+          style={[
+            styles.modeTabText,
+            {
+              color: mode === 'specific' ? theme.primary : theme.textSecondary,
+              fontFamily: Fonts.sans,
+            },
+          ]}>
+          Choose Surah & Ayah
+        </Text>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="tab"
+        accessibilityState={{ selected: mode === 'random' }}
+        onPress={() => onChangeMode('random')}
+        style={({ pressed }) => [
+          styles.modeTab,
+          mode === 'random' && {
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderWidth: 1,
+          },
+          pressed && styles.pressed,
+        ]}>
+        <Ionicons
+          name="shuffle-outline"
+          size={16}
+          color={mode === 'random' ? theme.primary : theme.textSecondary}
+        />
+        <Text
+          style={[
+            styles.modeTabText,
+            {
+              color: mode === 'random' ? theme.primary : theme.textSecondary,
+              fontFamily: Fonts.sans,
+            },
+          ]}>
+          Random (Memorized)
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+export function MemorizedSummaryBar({
+  memorizedSurahs,
+  onEdit,
+  onStartRandom,
+}: {
+  memorizedSurahs: number[];
+  onEdit: () => void;
+  onStartRandom: () => void;
+}) {
+  const theme = useTheme();
+
+  const summaryNames = useMemo(() => {
+    const names = memorizedSurahs.map(
+      (num) => getSurahByNumber(num)?.name ?? `Surah ${num}`
+    );
+    if (names.length <= 4) {
+      return names.join(', ');
+    }
+    return `${names.slice(0, 4).join(', ')} +${names.length - 4} more`;
+  }, [memorizedSurahs]);
+
+  return (
+    <View
+      style={[
+        styles.memorizedCard,
+        { backgroundColor: theme.surface, borderColor: theme.accent },
+      ]}>
+      <View
+        style={[
+          styles.memorizedBar,
+          { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
+        ]}>
+        <View style={styles.memorizedBarTextCol}>
+          <Text style={[styles.memorizedBarTitle, { color: theme.text, fontFamily: Fonts.sans }]}>
+            Memorized Surahs ({memorizedSurahs.length})
+          </Text>
+          <Text
+            numberOfLines={2}
+            style={[
+              styles.memorizedBarList,
+              { color: theme.textSecondary, fontFamily: Fonts.sans },
+            ]}>
+            {summaryNames}
+          </Text>
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Edit memorized surahs"
+          onPress={onEdit}
+          style={({ pressed }) => [
+            styles.memorizedEditBtn,
+            { backgroundColor: theme.surface, borderColor: theme.borderStrong },
+            pressed && styles.pressed,
+          ]}>
+          <Ionicons name="create-outline" size={14} color={theme.primary} />
+          <Text style={[styles.memorizedEditBtnText, { color: theme.primary, fontFamily: Fonts.sans }]}>
+            Edit
+          </Text>
+        </Pressable>
+      </View>
+
+      <Pressable
+        accessibilityRole="button"
+        onPress={onStartRandom}
+        style={({ pressed }) => [
+          styles.startRandomBtn,
+          { backgroundColor: theme.primary },
+          pressed && styles.pressed,
+        ]}>
+        <Ionicons name="shuffle" size={18} color={theme.primaryText} />
+        <Text
+          style={[
+            styles.startRandomBtnText,
+            { color: theme.primaryText, fontFamily: Fonts.sans },
+          ]}>
+          Start Random Verification
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
 type ModeSetupProps = {
   mode: VerifyMode;
   onChangeMode: (mode: VerifyMode) => void;
+  hideModeTabs?: boolean;
   pickerSurahNumber?: number | null;
   onChangePickerSurahNumber?: (surahNumber: number | null) => void;
-  isEditingMemorized?: boolean;
-  onChangeEditingMemorized?: (editing: boolean) => void;
-  memorizedSurahs: number[] | null;
-  onSaveMemorizedSurahs: (surahNumbers: number[]) => Promise<void>;
   tier: TilawaTier;
   selectedQari: QariId;
   onOpenSettings: () => void;
@@ -41,18 +198,14 @@ type ModeSetupProps = {
   isActiveTierDownloaded?: boolean;
   onDownloadActiveTier?: () => void;
   onStartSpecific: (surahNumber: number, ayahNumber: number) => void;
-  onStartRandom: (overrideList?: number[]) => void;
 };
 
 export function ModeSetup({
   mode,
   onChangeMode,
+  hideModeTabs = false,
   pickerSurahNumber: controlledPickerSurah,
   onChangePickerSurahNumber,
-  isEditingMemorized: controlledEditingMemorized,
-  onChangeEditingMemorized,
-  memorizedSurahs,
-  onSaveMemorizedSurahs,
   tier,
   selectedQari,
   onOpenSettings,
@@ -64,25 +217,12 @@ export function ModeSetup({
   isActiveTierDownloaded = true,
   onDownloadActiveTier,
   onStartSpecific,
-  onStartRandom,
 }: ModeSetupProps) {
   const theme = useTheme();
   const [filterScope, setFilterScope] = useState<'popular' | 'all'>('popular');
   const [searchQuery, setSearchQuery] = useState('');
-  const [internalEditingMemorized, setInternalEditingMemorized] = useState(false);
   const [internalPickerSurah, setInternalPickerSurah] = useState<number | null>(null);
   const [ayahSearch, setAyahSearch] = useState('');
-
-  const isEditingMemorized =
-    controlledEditingMemorized !== undefined
-      ? controlledEditingMemorized
-      : internalEditingMemorized;
-  const setIsEditingMemorized = (editing: boolean) => {
-    if (controlledEditingMemorized === undefined) {
-      setInternalEditingMemorized(editing);
-    }
-    onChangeEditingMemorized?.(editing);
-  };
 
   const pickerSurahNumber =
     controlledPickerSurah !== undefined ? controlledPickerSurah : internalPickerSurah;
@@ -125,9 +265,6 @@ export function ModeSetup({
     setAyahSearch('');
   };
 
-  const needsInitialMemorizedSetup =
-    mode === 'random' && (!memorizedSurahs || memorizedSurahs.length === 0 || isEditingMemorized);
-
   return (
     <View style={styles.container}>
       {canInstallPwa && (
@@ -166,80 +303,19 @@ export function ModeSetup({
         </View>
       )}
 
-      <View
-        style={[
-          styles.modeTabs,
-          { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
-        ]}>
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: mode === 'specific' }}
-          onPress={() => {
-            setIsEditingMemorized(false);
-            onChangeMode('specific');
+      {!hideModeTabs && (
+        <VerifyModeTabs
+          mode={mode}
+          onChangeMode={(nextMode) => {
+            if (nextMode === 'random') {
+              closeAyahPicker();
+            }
+            onChangeMode(nextMode);
           }}
-          style={({ pressed }) => [
-            styles.modeTab,
-            mode === 'specific' && {
-              backgroundColor: theme.surface,
-              borderColor: theme.borderStrong,
-              borderWidth: 1,
-            },
-            pressed && styles.pressed,
-          ]}>
-          <Ionicons
-            name="book-outline"
-            size={16}
-            color={mode === 'specific' ? theme.primary : theme.textSecondary}
-          />
-          <Text
-            style={[
-              styles.modeTabText,
-              {
-                color: mode === 'specific' ? theme.primary : theme.textSecondary,
-                fontFamily: Fonts.sans,
-              },
-            ]}>
-            Choose Surah & Ayah
-          </Text>
-        </Pressable>
+        />
+      )}
 
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: mode === 'random' }}
-          onPress={() => {
-            closeAyahPicker();
-            onChangeMode('random');
-          }}
-          style={({ pressed }) => [
-            styles.modeTab,
-            mode === 'random' && {
-              backgroundColor: theme.surface,
-              borderColor: theme.borderStrong,
-              borderWidth: 1,
-            },
-            pressed && styles.pressed,
-          ]}>
-          <Ionicons
-            name="shuffle-outline"
-            size={16}
-            color={mode === 'random' ? theme.primary : theme.textSecondary}
-          />
-          <Text
-            style={[
-              styles.modeTabText,
-              {
-                color: mode === 'random' ? theme.primary : theme.textSecondary,
-                fontFamily: Fonts.sans,
-              },
-            ]}>
-            Random (Memorized)
-          </Text>
-        </Pressable>
-      </View>
-
-      {mode === 'specific' ? (
-        <View style={styles.specificPanel}>
+      <View style={styles.specificPanel}>
           <View style={styles.filterRow}>
             <Pressable
               onPress={() => setFilterScope('popular')}
@@ -354,102 +430,6 @@ export function ModeSetup({
             ))}
           </View>
         </View>
-      ) : needsInitialMemorizedSetup ? (
-        <MemorizedSurahPicker
-          initialSelection={memorizedSurahs ?? [1, 112, 113, 114]}
-          submitLabel="Save & Start Random Verification"
-          onCancel={
-            memorizedSurahs && memorizedSurahs.length > 0
-              ? () => setIsEditingMemorized(false)
-              : undefined
-          }
-          onSave={async (numbers) => {
-            await onSaveMemorizedSurahs(numbers);
-            setIsEditingMemorized(false);
-            onStartRandom(numbers);
-          }}
-        />
-      ) : (
-        <View
-          style={[
-            styles.randomSummaryCard,
-            { backgroundColor: theme.surface, borderColor: theme.accent },
-          ]}>
-          <View style={styles.randomHeader}>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={[styles.eyebrow, { color: theme.accent, fontFamily: Fonts.sans }]}>
-                RANDOM FROM MEMORIZED SURAHS
-              </Text>
-              <Text style={[styles.selectedSurahTitle, { color: theme.text, fontFamily: Fonts.serif }]}>
-                {memorizedSurahs?.length ?? 0} Memorized{' '}
-                {memorizedSurahs?.length === 1 ? 'Surah' : 'Surahs'} Ready
-              </Text>
-              <Text
-                style={[
-                  styles.selectedSurahMeta,
-                  { color: theme.textSecondary, fontFamily: Fonts.sans },
-                ]}>
-                Saved locally on this device. Each round picks a random ayah from your memorized
-                list—recite it first, then verify its letters.
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.memorizedChipsWrap}>
-            {(memorizedSurahs ?? []).map((num) => {
-              const info = getSurahByNumber(num);
-              return (
-                <View
-                  key={num}
-                  style={[
-                    styles.memorizedChip,
-                    { backgroundColor: theme.surfaceTinted, borderColor: theme.borderStrong },
-                  ]}>
-                  <Text
-                    style={[
-                      styles.memorizedChipText,
-                      { color: theme.text, fontFamily: Fonts.sans },
-                    ]}>
-                    {num}. {info?.name ?? `Surah ${num}`}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-
-          <View style={styles.randomActionsRow}>
-            <Pressable
-              onPress={() => setIsEditingMemorized(true)}
-              style={({ pressed }) => [
-                styles.editListBtn,
-                { borderColor: theme.borderStrong, backgroundColor: theme.surfaceTinted },
-                pressed && styles.pressed,
-              ]}>
-              <Ionicons name="create-outline" size={16} color={theme.text} />
-              <Text style={[styles.editListBtnText, { color: theme.text, fontFamily: Fonts.sans }]}>
-                Edit Surahs
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => onStartRandom()}
-              style={({ pressed }) => [
-                styles.primaryCta,
-                { flex: 1, backgroundColor: theme.primary },
-                pressed && styles.pressed,
-              ]}>
-              <Ionicons name="shuffle" size={18} color={theme.primaryText} />
-              <Text
-                style={[
-                  styles.primaryCtaText,
-                  { color: theme.primaryText, fontFamily: Fonts.sans },
-                ]}>
-                Start Random Verification
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      )}
 
       <View
         style={[
@@ -733,21 +713,48 @@ const styles = StyleSheet.create({
   specificPanel: {
     gap: Spacing.three,
   },
-  eyebrow: {
-    fontSize: 11,
+  memorizedCard: {
+    borderRadius: Radii.xl,
+    borderWidth: 1.5,
+    padding: Spacing.three,
+    gap: Spacing.three,
+  },
+  memorizedBar: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  memorizedBarTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  memorizedBarTitle: {
+    fontSize: 13,
     fontWeight: '700',
-    letterSpacing: 1,
   },
-  selectedSurahTitle: {
-    fontSize: 24,
-    fontWeight: '600',
-    lineHeight: 30,
+  memorizedBarList: {
+    fontSize: 12.5,
+    lineHeight: 17,
   },
-  selectedSurahMeta: {
-    fontSize: 13.5,
-    lineHeight: 20,
+  memorizedEditBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
   },
-  primaryCta: {
+  memorizedEditBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  startRandomBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -756,7 +763,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     borderRadius: Radii.pill,
   },
-  primaryCtaText: {
+  startRandomBtnText: {
     fontSize: 15,
     fontWeight: '700',
   },
@@ -821,52 +828,6 @@ const styles = StyleSheet.create({
   },
   surahItemSub: {
     fontSize: 12.5,
-  },
-  randomSummaryCard: {
-    borderRadius: Radii.xl,
-    borderWidth: 1.5,
-    padding: Spacing.three,
-    gap: Spacing.three,
-  },
-  randomHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  memorizedChipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  memorizedChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-  },
-  memorizedChipText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  randomActionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  editListBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-  },
-  editListBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
   },
   settingsSummaryCard: {
     borderRadius: Radii.lg,

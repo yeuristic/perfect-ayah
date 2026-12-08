@@ -18,7 +18,13 @@ import {
   type VerifiedAyahRecord,
 } from '@/components/verify/ayah-complete-card';
 import { LetterQuizStep, type AyahLetterLogEntry } from '@/components/verify/letter-quiz-step';
-import { ModeSetup, type VerifyMode } from '@/components/verify/mode-setup';
+import { MemorizedSurahPicker } from '@/components/verify/memorized-surah-picker';
+import {
+  MemorizedSummaryBar,
+  ModeSetup,
+  VerifyModeTabs,
+  type VerifyMode,
+} from '@/components/verify/mode-setup';
 import { SessionSummary } from '@/components/verify/session-summary';
 import { TilawaModelSetupGate } from '@/components/verify/tilawa-model-setup-gate';
 import { VoiceCheckStep } from '@/components/verify/voice-check-step';
@@ -94,10 +100,15 @@ type ActiveAyahContext = {
   ayahNumber: number;
   ayahText: string;
   totalWords: number;
+  wordBaseLengths: number[];
   previousAyahs: PreviousAyahCue[];
   questions: AyahLetterQuestion[];
   voiceVerified: boolean;
 };
+
+function computeWordBaseLengths(words: UthmaniAyah['words']): number[] {
+  return words.map((w) => w.text.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '').length);
+}
 
 function buildPreviousAyahCues(
   surahNum: number,
@@ -268,6 +279,7 @@ export default function VerifyScreen() {
           ayahNumber: ayahNum,
           ayahText: target.rawText,
           totalWords: target.words.length,
+          wordBaseLengths: computeWordBaseLengths(target.words),
           previousAyahs,
           questions,
           voiceVerified: options?.voiceVerified ?? false,
@@ -346,6 +358,7 @@ export default function VerifyScreen() {
           ayahNumber: chosen.ayah,
           ayahText: target.rawText,
           totalWords: target.words.length,
+          wordBaseLengths: computeWordBaseLengths(target.words),
           previousAyahs,
           questions,
           voiceVerified: false,
@@ -436,7 +449,7 @@ export default function VerifyScreen() {
       if (surahInfo) {
         setPickerSurahNumber(urlPickSurah);
       }
-    } else if (resolvedMode === 'random' && urlEdit) {
+    } else if (resolvedMode === 'random' && urlEdit && (memorizedSurahs?.length ?? 0) > 0) {
       setIsEditingMemorized(true);
     }
 
@@ -444,15 +457,25 @@ export default function VerifyScreen() {
   }, [
     checkingModels,
     isLoaded,
+    memorizedSurahs,
     needsModelDownload,
     params,
     prepareSpecificAyah,
     settings.defaultVerifyMode,
   ]);
 
+  const hasMemorizedSurahs = Boolean(memorizedSurahs && memorizedSurahs.length > 0);
+  const isRandomSetupOrEdit =
+    stage === 'setup' && mode === 'random' && (!hasMemorizedSurahs || isEditingMemorized);
+  const showModeTabs =
+    isLoaded && !checkingModels && !needsModelDownload && isHydratedFromUrl && stage === 'setup';
+
   // Sync URL query params whenever hydrated verify state changes
   useEffect(() => {
     if (!isHydratedFromUrl || needsModelDownload || stage === 'loading-ayah') return;
+
+    const isRandomEditing =
+      stage === 'setup' && mode === 'random' && isEditingMemorized && hasMemorizedSurahs;
 
     const step = stageToUrlStep(stage);
     const hasActiveAyah =
@@ -464,7 +487,7 @@ export default function VerifyScreen() {
       stage === 'setup' && mode === 'specific' && pickerSurahNumber
         ? String(pickerSurahNumber)
         : undefined;
-    const edit = stage === 'setup' && mode === 'random' && isEditingMemorized ? '1' : undefined;
+    const edit = isRandomEditing ? '1' : undefined;
 
     const syncKey = JSON.stringify([mode, step, surah, ayah, pickSurah, edit]);
     if (syncKey === lastSyncedUrlKeyRef.current) return;
@@ -480,6 +503,7 @@ export default function VerifyScreen() {
     } as Record<string, string | undefined>);
   }, [
     activeAyah,
+    hasMemorizedSurahs,
     isEditingMemorized,
     isHydratedFromUrl,
     mode,
@@ -581,8 +605,45 @@ export default function VerifyScreen() {
     }
   };
 
+  const handleSwitchMode = useCallback(
+    (nextMode: VerifyMode) => {
+      if (nextMode === mode) return;
+      stopRecitation();
+      void tilawa.cancelListening();
+      setPickerSurahNumber(null);
+      setIsEditingMemorized(false);
+      setActiveAyah(null);
+      setLoadError(null);
+      setRecords([]);
+      seenRandomKeysRef.current.clear();
+      setStage('setup');
+      setMode(nextMode);
+    },
+    [mode, stopRecitation, tilawa]
+  );
+
+  const handleStartEditMemorized = useCallback(() => {
+    stopRecitation();
+    void tilawa.cancelListening();
+    setIsEditingMemorized(true);
+  }, [stopRecitation, tilawa]);
+
+  const headerBackLabel =
+    stage === 'setup' && mode === 'random' && isEditingMemorized && hasMemorizedSurahs
+      ? 'Back'
+      : stage === 'setup'
+        ? 'Home'
+        : 'Exit';
+
   const handleHeaderBack = () => {
+    if (stage === 'setup' && mode === 'random' && isEditingMemorized && hasMemorizedSurahs) {
+      setIsEditingMemorized(false);
+      return;
+    }
+
     if (stage === 'setup') {
+      stopRecitation();
+      void tilawa.cancelListening();
       if (router.canGoBack()) {
         router.back();
       } else {
@@ -634,7 +695,7 @@ export default function VerifyScreen() {
             style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}>
             <Ionicons name="arrow-back" size={18} color={theme.text} />
             <Text style={[styles.backText, { color: theme.text, fontFamily: Fonts.sans }]}>
-              {stage === 'setup' ? 'Home' : 'Exit'}
+              {headerBackLabel}
             </Text>
           </Pressable>
 
@@ -685,175 +746,205 @@ export default function VerifyScreen() {
             </View>
           )}
 
-          {stage === 'setup' &&
-            (!isLoaded || checkingModels || (!needsModelDownload && !isHydratedFromUrl) ? (
-              <View style={styles.centerBox}>
-                <ActivityIndicator size="large" color={theme.primary} />
-                <Text
-                  style={[
-                    styles.loadingLabel,
-                    { color: theme.textSecondary, fontFamily: Fonts.sans },
-                  ]}>
-                  Checking offline AI model...
-                </Text>
-              </View>
-            ) : needsModelDownload ? (
-              <TilawaModelSetupGate
-                initialTier={activeTier}
-                isDownloading={tilawa.engineStatus === 'loading'}
-                stageProgress={tilawa.stageProgress}
-                loadProgress={tilawa.loadProgress}
-                errorMessage={tilawa.errorMessage}
-                onDownload={(tier) => {
-                  void handleDownloadInitialModel(tier);
-                }}
-                onCancelDownload={tilawa.cancelModelPrepare}
-              />
-            ) : (
-              <ModeSetup
-                mode={mode}
-                onChangeMode={(nextMode) => {
-                  setPickerSurahNumber(null);
-                  setIsEditingMemorized(false);
-                  setMode(nextMode);
-                }}
-                pickerSurahNumber={pickerSurahNumber}
-                onChangePickerSurahNumber={setPickerSurahNumber}
-                isEditingMemorized={isEditingMemorized}
-                onChangeEditingMemorized={setIsEditingMemorized}
-                memorizedSurahs={memorizedSurahs}
-                onSaveMemorizedSurahs={saveMemorizedSurahsList}
-                tier={settings.tilawaTier}
-                selectedQari={settings.defaultQari}
-                onOpenSettings={handleOpenSettings}
-                canInstallPwa={canInstall}
-                onInstallPwa={() => void promptInstall()}
-                isSupported={tilawa.isSupported}
-                aiStatus={tilawa.engineStatus}
-                isActiveTierReady={
-                  tilawa.loadedTier === activeTier && tilawa.engineStatus === 'ready'
-                }
-                isActiveTierDownloaded={
-                  !tilawa.isSupported || downloadedTiers.includes(activeTier)
-                }
-                onDownloadActiveTier={() => {
-                  void handleDownloadInitialModel(activeTier);
-                }}
-                onStartSpecific={(surahNum, ayahNum) => {
-                  setRecords([]);
-                  void prepareSpecificAyah(surahNum, ayahNum);
-                }}
-                onStartRandom={(overridePool) => {
-                  setRecords([]);
-                  seenRandomKeysRef.current.clear();
-                  void prepareRandomAyah(overridePool);
-                }}
-              />
-            ))}
-
-          {stage === 'loading-ayah' && (
+          {!isLoaded || checkingModels || (!needsModelDownload && !isHydratedFromUrl) ? (
             <View style={styles.centerBox}>
               <ActivityIndicator size="large" color={theme.primary} />
-              <Text style={[styles.loadingLabel, { color: theme.textSecondary, fontFamily: Fonts.sans }]}>
-                Preparing ayah verification...
+              <Text
+                style={[
+                  styles.loadingLabel,
+                  { color: theme.textSecondary, fontFamily: Fonts.sans },
+                ]}>
+                Checking offline AI model...
               </Text>
             </View>
-          )}
-
-          {stage === 'voice-check' && activeAyah && (
-            <VoiceCheckStep
-              surahNumber={activeAyah.surahNumber}
-              surahName={activeAyah.surahName}
-              ayahNumber={activeAyah.ayahNumber}
-              totalWords={activeAyah.totalWords}
-              previousAyahs={activeAyah.previousAyahs}
-              verifiedAyahCount={records.length}
-              selectedQari={settings.defaultQari}
-              onChangeQari={handleChangeQari}
-              showPreviousAyahCueByDefault={settings.showPreviousAyahCue}
-              arabicFontScale={settings.arabicFontScale}
-              audioStatus={recitationPlayer.status}
-              playingAyahNumber={recitationPlayer.activeAyahNumber}
-              audioError={recitationPlayer.errorMessage}
-              isAudioSupported={recitationPlayer.isSupported}
-              onPlayPreviousAyahs={() =>
-                void recitationPlayer.playAyahs(
-                  activeAyah.surahNumber,
-                  activeAyah.previousAyahs.map((item) => item.ayahNumber),
-                  settings.defaultQari
-                )
-              }
-              onStopPreviousAyahs={stopRecitation}
-              isSupported={tilawa.isSupported}
-              unsupportedReason={tilawa.unsupportedReason}
-              engineStatus={tilawa.engineStatus}
-              listenStatus={tilawa.listenStatus}
+          ) : needsModelDownload ? (
+            <TilawaModelSetupGate
+              initialTier={activeTier}
+              isDownloading={tilawa.engineStatus === 'loading'}
+              stageProgress={tilawa.stageProgress}
               loadProgress={tilawa.loadProgress}
-              positionState={tilawa.positionState}
-              heardWordCount={tilawa.heardWordCount}
-              furthestWordIndex={tilawa.furthestWordIndex}
-              audioLevelDb={tilawa.audioLevelDb}
-              liveMistakeCount={tilawa.liveMistakeCount}
               errorMessage={tilawa.errorMessage}
-              lastResult={tilawa.lastResult}
-              onStartListening={() => {
-                stopRecitation();
-                void tilawa.startListening(
-                  activeAyah.surahNumber,
-                  activeAyah.ayahNumber,
-                  activeAyah.totalWords,
-                  settings.tilawaTier
-                );
+              onDownload={(tier) => {
+                void handleDownloadInitialModel(tier);
               }}
-              onStopAndEvaluate={() => void tilawa.stopAndEvaluate()}
-              onCancelListening={() => void tilawa.cancelListening()}
-              onSkipToLetterQuiz={handleSkipToLetterQuiz}
-              onFinishSession={() => {
-                stopRecitation();
-                setStage('summary');
-              }}
+              onCancelDownload={tilawa.cancelModelPrepare}
             />
-          )}
+          ) : (
+            <>
+              {showModeTabs && <VerifyModeTabs mode={mode} onChangeMode={handleSwitchMode} />}
 
-          {stage === 'letter-quiz' && activeAyah && (
-            <LetterQuizStep
-              key={`${activeAyah.surahNumber}-${activeAyah.ayahNumber}`}
-              surahName={activeAyah.surahName}
-              ayahNumber={activeAyah.ayahNumber}
-              ayahText={activeAyah.ayahText}
-              questions={activeAyah.questions}
-              voiceVerified={activeAyah.voiceVerified}
-              autoAdvance={settings.autoAdvanceLetterQuiz}
-              arabicFontScale={settings.arabicFontScale}
-              onCompleteAyah={handleCompleteLetterQuiz}
-            />
-          )}
+              {stage === 'setup' && mode === 'random' && (
+                isRandomSetupOrEdit ? (
+                  <MemorizedSurahPicker
+                    initialSelection={memorizedSurahs ?? [1, 112, 113, 114]}
+                    submitLabel={
+                      hasMemorizedSurahs ? 'Save Memorized Surahs' : 'Save & Start Verification'
+                    }
+                    onCancel={hasMemorizedSurahs ? () => setIsEditingMemorized(false) : undefined}
+                    onSave={async (numbers) => {
+                      const wasFirstTime = !hasMemorizedSurahs;
+                      await saveMemorizedSurahsList(numbers);
+                      setIsEditingMemorized(false);
+                      if (wasFirstTime) {
+                        setRecords([]);
+                        seenRandomKeysRef.current.clear();
+                        void prepareRandomAyah(numbers);
+                      }
+                    }}
+                  />
+                ) : (
+                  <MemorizedSummaryBar
+                    memorizedSurahs={memorizedSurahs ?? []}
+                    onEdit={handleStartEditMemorized}
+                    onStartRandom={() => {
+                      setRecords([]);
+                      seenRandomKeysRef.current.clear();
+                      void prepareRandomAyah();
+                    }}
+                  />
+                )
+              )}
 
-          {stage === 'ayah-complete' && records.length > 0 && (
-            <AyahCompleteCard
-              record={records[records.length - 1]!}
-              totalAyahsVerified={records.length}
-              isRandomMode={mode === 'random'}
-              hasNextInSurah={hasNextInSurah}
-              arabicFontScale={settings.arabicFontScale}
-              onContinue={handleContinueNextAyah}
-              onFinishSession={() => setStage('summary')}
-            />
-          )}
+              {mode === 'specific' && stage === 'setup' && (
+                <ModeSetup
+                  hideModeTabs
+                  mode={mode}
+                  onChangeMode={handleSwitchMode}
+                  pickerSurahNumber={pickerSurahNumber}
+                  onChangePickerSurahNumber={setPickerSurahNumber}
+                  tier={settings.tilawaTier}
+                  selectedQari={settings.defaultQari}
+                  onOpenSettings={handleOpenSettings}
+                  canInstallPwa={canInstall}
+                  onInstallPwa={() => void promptInstall()}
+                  isSupported={tilawa.isSupported}
+                  aiStatus={tilawa.engineStatus}
+                  isActiveTierReady={
+                    tilawa.loadedTier === activeTier && tilawa.engineStatus === 'ready'
+                  }
+                  isActiveTierDownloaded={
+                    !tilawa.isSupported || downloadedTiers.includes(activeTier)
+                  }
+                  onDownloadActiveTier={() => {
+                    void handleDownloadInitialModel(activeTier);
+                  }}
+                  onStartSpecific={(surahNum, ayahNum) => {
+                    setRecords([]);
+                    void prepareSpecificAyah(surahNum, ayahNum);
+                  }}
+                />
+              )}
 
-          {stage === 'summary' && (
-            <SessionSummary
-              records={records}
-              arabicFontScale={settings.arabicFontScale}
-              onStartNewSession={() => {
-                seenRandomKeysRef.current.clear();
-                setRecords([]);
-                setActiveAyah(null);
-                setStage('setup');
-                clearVerifySession();
-              }}
-              onGoHome={() => router.replace('/')}
-            />
+              {stage === 'loading-ayah' && (
+                <View style={styles.centerBox}>
+                  <ActivityIndicator size="large" color={theme.primary} />
+                  <Text
+                    style={[
+                      styles.loadingLabel,
+                      { color: theme.textSecondary, fontFamily: Fonts.sans },
+                    ]}>
+                    Preparing ayah verification...
+                  </Text>
+                </View>
+              )}
+
+              {stage === 'voice-check' && activeAyah && (
+                  <VoiceCheckStep
+                    surahNumber={activeAyah.surahNumber}
+                    surahName={activeAyah.surahName}
+                    ayahNumber={activeAyah.ayahNumber}
+                    totalWords={activeAyah.totalWords}
+                    wordBaseLengths={activeAyah.wordBaseLengths}
+                    previousAyahs={activeAyah.previousAyahs}
+                    verifiedAyahCount={records.length}
+                    selectedQari={settings.defaultQari}
+                    onChangeQari={handleChangeQari}
+                    showPreviousAyahCueByDefault={settings.showPreviousAyahCue}
+                    arabicFontScale={settings.arabicFontScale}
+                    audioStatus={recitationPlayer.status}
+                    playingAyahNumber={recitationPlayer.activeAyahNumber}
+                    audioError={recitationPlayer.errorMessage}
+                    isAudioSupported={recitationPlayer.isSupported}
+                    onPlayPreviousAyahs={() =>
+                      void recitationPlayer.playAyahs(
+                        activeAyah.surahNumber,
+                        activeAyah.previousAyahs.map((item) => item.ayahNumber),
+                        settings.defaultQari
+                      )
+                    }
+                    onStopPreviousAyahs={stopRecitation}
+                    isSupported={tilawa.isSupported}
+                    unsupportedReason={tilawa.unsupportedReason}
+                    engineStatus={tilawa.engineStatus}
+                    listenStatus={tilawa.listenStatus}
+                    loadProgress={tilawa.loadProgress}
+                    positionState={tilawa.positionState}
+                    heardWordCount={tilawa.heardWordCount}
+                    furthestWordIndex={tilawa.furthestWordIndex}
+                    audioLevelDb={tilawa.audioLevelDb}
+                    liveMistakeCount={tilawa.liveMistakeCount}
+                    errorMessage={tilawa.errorMessage}
+                    lastResult={tilawa.lastResult}
+                    onStartListening={() => {
+                      stopRecitation();
+                      void tilawa.startListening(
+                        activeAyah.surahNumber,
+                        activeAyah.ayahNumber,
+                        activeAyah.totalWords,
+                        settings.tilawaTier
+                      );
+                    }}
+                    onStopAndEvaluate={() => void tilawa.stopAndEvaluate()}
+                    onCancelListening={() => void tilawa.cancelListening()}
+                    onSkipToLetterQuiz={handleSkipToLetterQuiz}
+                    onFinishSession={() => {
+                      stopRecitation();
+                      setStage('summary');
+                    }}
+                  />
+                )}
+
+              {stage === 'letter-quiz' && activeAyah && (
+                  <LetterQuizStep
+                    key={`${activeAyah.surahNumber}-${activeAyah.ayahNumber}`}
+                    surahName={activeAyah.surahName}
+                    ayahNumber={activeAyah.ayahNumber}
+                    ayahText={activeAyah.ayahText}
+                    questions={activeAyah.questions}
+                    voiceVerified={activeAyah.voiceVerified}
+                    autoAdvance={settings.autoAdvanceLetterQuiz}
+                    arabicFontScale={settings.arabicFontScale}
+                    onCompleteAyah={handleCompleteLetterQuiz}
+                  />
+                )}
+
+              {stage === 'ayah-complete' && records.length > 0 && (
+                  <AyahCompleteCard
+                    record={records[records.length - 1]!}
+                    totalAyahsVerified={records.length}
+                    isRandomMode={mode === 'random'}
+                    hasNextInSurah={hasNextInSurah}
+                    arabicFontScale={settings.arabicFontScale}
+                    onContinue={handleContinueNextAyah}
+                    onFinishSession={() => setStage('summary')}
+                  />
+                )}
+
+              {stage === 'summary' && (
+                <SessionSummary
+                  records={records}
+                  arabicFontScale={settings.arabicFontScale}
+                  onStartNewSession={() => {
+                    seenRandomKeysRef.current.clear();
+                    setRecords([]);
+                    setActiveAyah(null);
+                    setStage('setup');
+                    clearVerifySession();
+                  }}
+                  onGoHome={() => router.replace('/')}
+                />
+              )}
+            </>
           )}
         </View>
       </ScrollView>
