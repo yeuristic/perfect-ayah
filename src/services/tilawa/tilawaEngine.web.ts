@@ -1,8 +1,10 @@
 import type {
+  LoadProgress,
   PreparedMicrophone,
   Tilawa,
   TilawaEngineAdapter,
   TilawaInitOptions,
+  TilawaModelTier,
   TilawaTier,
 } from './types';
 
@@ -11,6 +13,7 @@ export type * from './types';
 interface TilawaWebModule {
   createTilawa: (options?: Record<string, unknown>) => Promise<Tilawa>;
   prepareMicrophone: () => PreparedMicrophone;
+  getDownloadedTiers: () => Promise<TilawaModelTier[]>;
 }
 
 let cachedModule: TilawaWebModule | null = null;
@@ -18,6 +21,7 @@ let cachedModulePromise: Promise<TilawaWebModule> | null = null;
 let cachedInstance: Tilawa | null = null;
 let cachedTier: TilawaTier | null = null;
 let pendingInstancePromise: Promise<Tilawa> | null = null;
+const progressListeners = new Set<(progress: LoadProgress) => void>();
 
 const TILAWA_RUNTIME_URL = '/tilawa/tilawa-runtime.mjs';
 
@@ -55,6 +59,29 @@ function getWebUnsupportedReason(): string | null {
   return null;
 }
 
+function awaitWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
 export const tilawaEngine: TilawaEngineAdapter = {
   isSupported: typeof window === 'undefined' ? true : getWebUnsupportedReason() === null,
 
@@ -68,6 +95,18 @@ export const tilawaEngine: TilawaEngineAdapter = {
     }
   },
 
+  async getDownloadedTiers() {
+    if (typeof window === 'undefined' || getWebUnsupportedReason() !== null) {
+      return [];
+    }
+    const mod = await loadWebModule();
+    return mod.getDownloadedTiers();
+  },
+
+  getLoadedTier() {
+    return cachedInstance ? cachedTier : null;
+  },
+
   async getTilawa(options: TilawaInitOptions = {}) {
     const tier: TilawaTier = options.tier ?? 'lite';
 
@@ -76,7 +115,17 @@ export const tilawaEngine: TilawaEngineAdapter = {
     }
 
     if (pendingInstancePromise && cachedTier === tier) {
-      return pendingInstancePromise;
+      const listener = options.onProgress;
+      if (listener) progressListeners.add(listener);
+      try {
+        return await awaitWithAbort(pendingInstancePromise, options.signal);
+      } finally {
+        if (listener) progressListeners.delete(listener);
+      }
+    }
+
+    if (pendingInstancePromise && cachedTier !== tier) {
+      await pendingInstancePromise.catch(() => {});
     }
 
     if (cachedInstance && cachedTier !== tier) {
@@ -84,13 +133,20 @@ export const tilawaEngine: TilawaEngineAdapter = {
       cachedInstance = null;
     }
 
+    const listener = options.onProgress;
+    if (listener) progressListeners.add(listener);
+
     cachedTier = tier;
     pendingInstancePromise = (async () => {
       const mod = await loadWebModule();
       const instance = await mod.createTilawa({
         tier,
         threads: 1,
-        onProgress: options.onProgress,
+        onProgress: (progress: LoadProgress) => {
+          for (const cb of progressListeners) {
+            cb(progress);
+          }
+        },
         signal: options.signal,
       });
       cachedInstance = instance;
@@ -103,6 +159,7 @@ export const tilawaEngine: TilawaEngineAdapter = {
       cachedTier = null;
       throw err;
     } finally {
+      if (listener) progressListeners.delete(listener);
       pendingInstancePromise = null;
     }
   },

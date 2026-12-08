@@ -6,6 +6,7 @@ import type {
   CheckerEvent,
   LoadProgress,
   Microphone,
+  TilawaModelTier,
   TilawaSession,
   TilawaTier,
   TrackerState,
@@ -45,7 +46,7 @@ function formatTilawaError(err: unknown): string {
 
   if (name === 'TilawaLoadError') {
     if (stage === 'model') {
-      return 'Failed to download the offline Tilawa AI model (~25 MB). Please check your connection and try again.';
+      return 'Failed to download the offline Tilawa AI model. Please check your connection and try again.';
     }
     if (stage === 'reference') {
       return 'Failed to load the Quran reference index for voice tracking.';
@@ -61,9 +62,17 @@ function formatTilawaError(err: unknown): string {
 }
 
 export function useTilawaAyahCheck() {
-  const [engineStatus, setEngineStatus] = useState<EngineStatus>('idle');
+  const [loadedTier, setLoadedTier] = useState<TilawaTier | null>(() =>
+    tilawaEngine.getLoadedTier()
+  );
+  const [engineStatus, setEngineStatus] = useState<EngineStatus>(() =>
+    tilawaEngine.getLoadedTier() ? 'ready' : 'idle'
+  );
   const [listenStatus, setListenStatus] = useState<ListenStatus>('idle');
   const [loadProgress, setLoadProgress] = useState<LoadProgress | null>(null);
+  const [stageProgress, setStageProgress] = useState<
+    Partial<Record<LoadProgress['stage'], LoadProgress>>
+  >({});
   const [positionState, setPositionState] = useState<TrackerState | 'idle'>('idle');
   const [heardWordCount, setHeardWordCount] = useState(0);
   const [furthestWordIndex, setFurthestWordIndex] = useState(0);
@@ -76,9 +85,15 @@ export function useTilawaAyahCheck() {
   const micRef = useRef<Microphone | null>(null);
   const unsubRef = useRef<(() => void) | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const preloadAbortRef = useRef<AbortController | null>(null);
+  const loadedTierRef = useRef<TilawaTier | null>(loadedTier);
   const cancelRequestedRef = useRef(false);
   const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingStopRef = useRef<Promise<VoiceCheckResult> | null>(null);
+
+  useEffect(() => {
+    loadedTierRef.current = loadedTier;
+  }, [loadedTier]);
 
   const targetRef = useRef<{ surah: number; ayah: number; totalWords: number }>({
     surah: 1,
@@ -135,6 +150,8 @@ export function useTilawaAyahCheck() {
 
   useEffect(() => {
     const handlePageHide = () => {
+      preloadAbortRef.current?.abort();
+      preloadAbortRef.current = null;
       void cleanupHandles();
     };
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -144,6 +161,8 @@ export function useTilawaAyahCheck() {
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         window.removeEventListener('pagehide', handlePageHide);
       }
+      preloadAbortRef.current?.abort();
+      preloadAbortRef.current = null;
       void cleanupHandles();
     };
   }, [cleanupHandles]);
@@ -280,6 +299,82 @@ export function useTilawaAyahCheck() {
     [clearAutoTimer, stopAndEvaluate]
   );
 
+  const prepareModel = useCallback(async (tier: TilawaModelTier): Promise<boolean> => {
+    if (!tilawaEngine.isSupported) {
+      setErrorMessage(
+        tilawaEngine.getUnsupportedReason() ?? 'This device does not support voice checks.'
+      );
+      setEngineStatus('error');
+      return false;
+    }
+
+    if (tilawaEngine.getLoadedTier() === tier) {
+      loadedTierRef.current = tier;
+      setLoadedTier(tier);
+      setEngineStatus('ready');
+      setErrorMessage(null);
+      return true;
+    }
+
+    if (preloadAbortRef.current) {
+      preloadAbortRef.current.abort();
+      preloadAbortRef.current = null;
+    }
+
+    const controller = new AbortController();
+    preloadAbortRef.current = controller;
+
+    setStageProgress({});
+    setLoadProgress(null);
+    setErrorMessage(null);
+    setEngineStatus('loading');
+
+    try {
+      await tilawaEngine.getTilawa({
+        tier,
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (controller.signal.aborted) return;
+          setLoadProgress(progress);
+          setStageProgress((prev) => ({ ...prev, [progress.stage]: progress }));
+        },
+      });
+
+      if (controller.signal.aborted) {
+        return false;
+      }
+
+      loadedTierRef.current = tier;
+      setLoadedTier(tier);
+      setEngineStatus('ready');
+      return true;
+    } catch (err) {
+      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        const currentLoaded = tilawaEngine.getLoadedTier();
+        loadedTierRef.current = currentLoaded;
+        setLoadedTier(currentLoaded);
+        setEngineStatus(currentLoaded ? 'ready' : 'idle');
+        setLoadProgress(null);
+        setStageProgress({});
+        return false;
+      }
+      setErrorMessage(formatTilawaError(err));
+      setEngineStatus('error');
+      return false;
+    } finally {
+      if (preloadAbortRef.current === controller) {
+        preloadAbortRef.current = null;
+      }
+    }
+  }, []);
+
+  const cancelModelPrepare = useCallback(() => {
+    if (preloadAbortRef.current) {
+      preloadAbortRef.current.abort();
+      preloadAbortRef.current = null;
+    }
+  }, []);
+
   const startListening = useCallback(
     async (surah: number, ayah: number, totalWords: number, tier: TilawaTier = 'lite') => {
       if (!tilawaEngine.isSupported) {
@@ -310,7 +405,7 @@ export function useTilawaAyahCheck() {
       setErrorMessage(null);
       setLastResult(null);
       setListenStatus('starting');
-      setEngineStatus((prev) => (prev === 'ready' ? 'ready' : 'loading'));
+      setEngineStatus(loadedTierRef.current === tier ? 'ready' : 'loading');
 
       const controller = new AbortController();
       abortControllerRef.current = controller;
@@ -319,7 +414,10 @@ export function useTilawaAyahCheck() {
         const tilawa = await tilawaEngine.getTilawa({
           tier,
           signal: controller.signal,
-          onProgress: (progress) => setLoadProgress(progress),
+          onProgress: (progress) => {
+            setLoadProgress(progress);
+            setStageProgress((prev) => ({ ...prev, [progress.stage]: progress }));
+          },
         });
 
         if (cancelRequestedRef.current) {
@@ -328,6 +426,8 @@ export function useTilawaAyahCheck() {
           return;
         }
 
+        loadedTierRef.current = tier;
+        setLoadedTier(tier);
         setEngineStatus('ready');
 
         const session = tilawa.startMemorization({
@@ -392,9 +492,11 @@ export function useTilawaAyahCheck() {
   return {
     isSupported: tilawaEngine.isSupported,
     unsupportedReason: tilawaEngine.getUnsupportedReason(),
+    loadedTier,
     engineStatus,
     listenStatus,
     loadProgress,
+    stageProgress,
     positionState,
     heardWordCount,
     furthestWordIndex,
@@ -402,6 +504,8 @@ export function useTilawaAyahCheck() {
     liveMistakeCount,
     errorMessage,
     lastResult,
+    prepareModel,
+    cancelModelPrepare,
     startListening,
     stopAndEvaluate,
     cancelListening,

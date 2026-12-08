@@ -12,6 +12,7 @@ import {
 import { LetterQuizStep, type AyahLetterLogEntry } from '@/components/verify/letter-quiz-step';
 import { ModeSetup, type VerifyMode } from '@/components/verify/mode-setup';
 import { SessionSummary } from '@/components/verify/session-summary';
+import { TilawaModelSetupGate } from '@/components/verify/tilawa-model-setup-gate';
 import { VoiceCheckStep } from '@/components/verify/voice-check-step';
 import { Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
 import { useSettings } from '@/contexts/settings-context';
@@ -22,6 +23,8 @@ import { usePwaInstall } from '@/hooks/use-pwa-install';
 import { useRecitationPlayer } from '@/hooks/use-recitation-player';
 import { useTheme } from '@/hooks/use-theme';
 import { useTilawaAyahCheck } from '@/hooks/use-tilawa-ayah-check';
+import { tilawaEngine } from '@/services/tilawa/tilawaEngine';
+import type { TilawaModelTier } from '@/services/tilawa/types';
 import { generateAyahQuestions, type AyahLetterQuestion } from '@/utils/letter-quiz';
 import { loadSurahAyahs, type UthmaniAyah } from '@/utils/quran-text';
 
@@ -78,6 +81,73 @@ export default function VerifyScreen() {
 
   const seenRandomKeysRef = useRef<Set<string>>(new Set());
   const initializedModeRef = useRef(false);
+
+  const activeTier: TilawaModelTier = settings.tilawaTier === 'full' ? 'full' : 'lite';
+
+  const [downloadedTiers, setDownloadedTiers] = useState<TilawaModelTier[]>(() => {
+    const loaded = tilawaEngine.getLoadedTier();
+    return loaded === 'lite' || loaded === 'full' ? [loaded] : [];
+  });
+  const [checkingModels, setCheckingModels] = useState<boolean>(
+    () => tilawa.isSupported && !tilawaEngine.getLoadedTier()
+  );
+
+  useEffect(() => {
+    if (!isLoaded || !tilawa.isSupported) return;
+    let cancelled = false;
+
+    void tilawaEngine
+      .getDownloadedTiers()
+      .then((tiers) => {
+        if (cancelled) return;
+        const loaded = tilawaEngine.getLoadedTier();
+        const merged =
+          loaded === 'lite' || loaded === 'full'
+            ? Array.from(new Set<TilawaModelTier>([...tiers, loaded]))
+            : tiers;
+        setDownloadedTiers(merged);
+      })
+      .catch(() => {
+        // Keep previously known tiers on transient cache read failures
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setCheckingModels(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoaded, tilawa.isSupported, settings.tilawaTier, tilawa.loadedTier]);
+
+  useEffect(() => {
+    if (!isLoaded || checkingModels || !tilawa.isSupported) return;
+    if (!downloadedTiers.includes(activeTier)) return;
+    if (tilawa.loadedTier === activeTier || tilawa.engineStatus !== 'idle') return;
+
+    void tilawa.prepareModel(activeTier);
+  }, [
+    activeTier,
+    checkingModels,
+    downloadedTiers,
+    isLoaded,
+    tilawa,
+  ]);
+
+  const needsModelDownload =
+    tilawa.isSupported && !checkingModels && downloadedTiers.length === 0;
+
+  const handleDownloadInitialModel = useCallback(
+    async (tier: TilawaModelTier) => {
+      const ok = await tilawa.prepareModel(tier);
+      if (ok) {
+        await updateSettings({ tilawaTier: tier });
+        setDownloadedTiers((prev) => (prev.includes(tier) ? prev : [...prev, tier]));
+      }
+    },
+    [tilawa, updateSettings]
+  );
 
   useEffect(() => {
     if (isLoaded && !initializedModeRef.current) {
@@ -351,24 +421,26 @@ export default function VerifyScreen() {
             Perfect Ayah
           </Text>
 
-          <View style={styles.headerRight}>
-            <View style={[styles.modePill, { backgroundColor: theme.primarySoft }]}>
-              <Text style={[styles.modePillText, { color: theme.primary, fontFamily: Fonts.sans }]}>
-                {mode === 'random' ? 'Random' : 'Surah'}
-              </Text>
+          {!needsModelDownload && (
+            <View style={styles.headerRight}>
+              <View style={[styles.modePill, { backgroundColor: theme.primarySoft }]}>
+                <Text style={[styles.modePillText, { color: theme.primary, fontFamily: Fonts.sans }]}>
+                  {mode === 'random' ? 'Random' : 'Surah'}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open settings"
+                onPress={handleOpenSettings}
+                style={({ pressed }) => [
+                  styles.settingsIconBtn,
+                  { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
+                  pressed && styles.pressed,
+                ]}>
+                <Ionicons name="settings-outline" size={18} color={theme.text} />
+              </Pressable>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Open settings"
-              onPress={handleOpenSettings}
-              style={({ pressed }) => [
-                styles.settingsIconBtn,
-                { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
-                pressed && styles.pressed,
-              ]}>
-              <Ionicons name="settings-outline" size={18} color={theme.text} />
-            </Pressable>
-          </View>
+          )}
         </View>
       </View>
 
@@ -393,10 +465,29 @@ export default function VerifyScreen() {
           )}
 
           {stage === 'setup' &&
-            (!isLoaded ? (
+            (!isLoaded || checkingModels ? (
               <View style={styles.centerBox}>
                 <ActivityIndicator size="large" color={theme.primary} />
+                <Text
+                  style={[
+                    styles.loadingLabel,
+                    { color: theme.textSecondary, fontFamily: Fonts.sans },
+                  ]}>
+                  Checking offline AI model...
+                </Text>
               </View>
+            ) : needsModelDownload ? (
+              <TilawaModelSetupGate
+                initialTier={activeTier}
+                isDownloading={tilawa.engineStatus === 'loading'}
+                stageProgress={tilawa.stageProgress}
+                loadProgress={tilawa.loadProgress}
+                errorMessage={tilawa.errorMessage}
+                onDownload={(tier) => {
+                  void handleDownloadInitialModel(tier);
+                }}
+                onCancelDownload={tilawa.cancelModelPrepare}
+              />
             ) : (
               <ModeSetup
                 mode={mode}
@@ -412,6 +503,17 @@ export default function VerifyScreen() {
                 onOpenSettings={handleOpenSettings}
                 canInstallPwa={canInstall}
                 onInstallPwa={() => void promptInstall()}
+                isSupported={tilawa.isSupported}
+                aiStatus={tilawa.engineStatus}
+                isActiveTierReady={
+                  tilawa.loadedTier === activeTier && tilawa.engineStatus === 'ready'
+                }
+                isActiveTierDownloaded={
+                  !tilawa.isSupported || downloadedTiers.includes(activeTier)
+                }
+                onDownloadActiveTier={() => {
+                  void handleDownloadInitialModel(activeTier);
+                }}
                 onStartSpecific={() => {
                   setRecords([]);
                   void prepareSpecificAyah(selectedSurah, startAyah);

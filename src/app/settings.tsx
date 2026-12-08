@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import Head from 'expo-router/head';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -20,7 +20,8 @@ import { useSettings } from '@/contexts/settings-context';
 import { QARI_CATALOG, type QariId } from '@/data/reciters';
 import { useRecitationPlayer } from '@/hooks/use-recitation-player';
 import { useTheme } from '@/hooks/use-theme';
-import type { TilawaTier } from '@/services/tilawa/types';
+import { tilawaEngine } from '@/services/tilawa/tilawaEngine';
+import type { TilawaModelTier } from '@/services/tilawa/types';
 import {
   clearWebOfflineCache,
   getArabicFontMultiplier,
@@ -47,7 +48,7 @@ const DEFAULT_MODE_OPTIONS: Array<{ value: DefaultVerifyMode; label: string }> =
 ];
 
 const TILAWA_TIER_OPTIONS: Array<{
-  value: TilawaTier;
+  value: TilawaModelTier;
   title: string;
   badge?: string;
   description: string;
@@ -60,7 +61,7 @@ const TILAWA_TIER_OPTIONS: Array<{
   },
   {
     value: 'full',
-    title: 'Full (~120 MB)',
+    title: 'Full (~68 MB)',
     description: 'Higher accuracy for longer or complex verses; larger one-time offline download.',
   },
 ];
@@ -78,6 +79,23 @@ export default function SettingsScreen() {
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const [downloadedTiers, setDownloadedTiers] = useState<TilawaModelTier[]>([]);
+
+  useEffect(() => {
+    if (!tilawaEngine.isSupported) return;
+    let cancelled = false;
+    void tilawaEngine
+      .getDownloadedTiers()
+      .then((tiers) => {
+        if (!cancelled) {
+          setDownloadedTiers(tiers);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const fontMultiplier = getArabicFontMultiplier(settings.arabicFontScale);
   const previewFontSize = Math.round(25 * fontMultiplier);
@@ -347,6 +365,7 @@ export default function SettingsScreen() {
                 <View style={styles.tierCardsCol}>
                   {TILAWA_TIER_OPTIONS.map((opt) => {
                     const active = settings.tilawaTier === opt.value;
+                    const isDownloaded = downloadedTiers.includes(opt.value);
                     return (
                       <Pressable
                         key={opt.value}
@@ -390,6 +409,21 @@ export default function SettingsScreen() {
                                     { color: theme.accent, fontFamily: Fonts.sans },
                                   ]}>
                                   {opt.badge}
+                                </Text>
+                              </View>
+                            )}
+                            {isDownloaded && (
+                              <View
+                                style={[
+                                  styles.recommendedBadge,
+                                  { backgroundColor: theme.successSoft },
+                                ]}>
+                                <Text
+                                  style={[
+                                    styles.recommendedBadgeText,
+                                    { color: theme.success, fontFamily: Fonts.sans },
+                                  ]}>
+                                  Downloaded
                                 </Text>
                               </View>
                             )}

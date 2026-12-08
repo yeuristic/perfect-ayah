@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { MemorizedSurahPicker } from '@/components/verify/memorized-surah-picker';
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { getQariById, type QariId } from '@/data/reciters';
 import { getSurahByNumber, SURAH_CATALOG } from '@/data/surah-catalog';
 import { useTheme } from '@/hooks/use-theme';
+import type { EngineStatus } from '@/hooks/use-tilawa-ayah-check';
 import type { TilawaTier } from '@/services/tilawa/types';
 
 export type VerifyMode = 'specific' | 'random';
@@ -25,6 +26,11 @@ type ModeSetupProps = {
   onOpenSettings: () => void;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
+  isSupported?: boolean;
+  aiStatus?: EngineStatus;
+  isActiveTierReady?: boolean;
+  isActiveTierDownloaded?: boolean;
+  onDownloadActiveTier?: () => void;
   onStartSpecific: () => void;
   onStartRandom: (overrideList?: number[]) => void;
 };
@@ -43,6 +49,11 @@ export function ModeSetup({
   onOpenSettings,
   canInstallPwa,
   onInstallPwa,
+  isSupported = true,
+  aiStatus = 'idle',
+  isActiveTierReady = false,
+  isActiveTierDownloaded = true,
+  onDownloadActiveTier,
   onStartSpecific,
   onStartRandom,
 }: ModeSetupProps) {
@@ -532,6 +543,51 @@ export function ModeSetup({
             Qari: {activeQariInfo.shortName} ({activeQariInfo.style}) · Offline Voice AI:{' '}
             {tier === 'lite' ? 'Lite' : 'Full'}
           </Text>
+          {isSupported && (
+            <View style={styles.aiStatusRow}>
+              {isActiveTierReady ? (
+                <>
+                  <Ionicons name="checkmark-circle" size={14} color={theme.success} />
+                  <Text
+                    style={[
+                      styles.aiStatusText,
+                      { color: theme.success, fontFamily: Fonts.sans },
+                    ]}>
+                    Offline AI ready for instant verification
+                  </Text>
+                </>
+              ) : aiStatus === 'loading' ? (
+                <>
+                  <ActivityIndicator size="small" color={theme.primary} />
+                  <Text
+                    style={[
+                      styles.aiStatusText,
+                      { color: theme.primary, fontFamily: Fonts.sans },
+                    ]}>
+                    Loading offline AI model...
+                  </Text>
+                </>
+              ) : !isActiveTierDownloaded && onDownloadActiveTier ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onDownloadActiveTier}
+                  style={({ pressed }) => [
+                    styles.downloadTierChip,
+                    { backgroundColor: theme.accentSoft, borderColor: theme.accent },
+                    pressed && styles.pressed,
+                  ]}>
+                  <Ionicons name="cloud-download-outline" size={13} color={theme.accent} />
+                  <Text
+                    style={[
+                      styles.downloadTierChipText,
+                      { color: theme.accent, fontFamily: Fonts.sans },
+                    ]}>
+                    Download {tier === 'lite' ? 'Lite' : 'Full'} model now
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          )}
         </View>
         <Pressable
           accessibilityRole="button"
@@ -828,6 +884,29 @@ const styles = StyleSheet.create({
   settingsSummaryMeta: {
     fontSize: 12.5,
     lineHeight: 18,
+  },
+  aiStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 3,
+  },
+  aiStatusText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  downloadTierChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  downloadTierChipText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   configureBtn: {
     flexDirection: 'row',

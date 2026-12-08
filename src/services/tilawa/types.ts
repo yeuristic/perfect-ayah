@@ -38,7 +38,8 @@ export type {
   WordRef,
 };
 
-export type TilawaTier = 'lite' | 'full' | 'auto';
+export type TilawaModelTier = 'lite' | 'full';
+export type TilawaTier = TilawaModelTier | 'auto';
 
 export interface TilawaInitOptions {
   tier?: TilawaTier;
@@ -50,6 +51,8 @@ export interface TilawaEngineAdapter {
   readonly isSupported: boolean;
   getUnsupportedReason(): string | null;
   preload(): void;
+  getDownloadedTiers(): Promise<TilawaModelTier[]>;
+  getLoadedTier(): TilawaTier | null;
   getTilawa(options?: TilawaInitOptions): Promise<Tilawa>;
   prepareMicrophone(): PreparedMicrophone | null;
   dispose(): Promise<void>;

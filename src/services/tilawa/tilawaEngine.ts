@@ -10,6 +10,12 @@ export const tilawaEngine: TilawaEngineAdapter = {
   preload() {
     // No-op on native
   },
+  async getDownloadedTiers() {
+    return [];
+  },
+  getLoadedTier() {
+    return null;
+  },
   async getTilawa() {
     throw new Error('Offline AI voice verification is only available on Web / PWA.');
   },
