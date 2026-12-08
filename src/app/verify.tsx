@@ -1,8 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -27,8 +35,53 @@ import { tilawaEngine } from '@/services/tilawa/tilawaEngine';
 import type { TilawaModelTier } from '@/services/tilawa/types';
 import { generateAyahQuestions, type AyahLetterQuestion } from '@/utils/letter-quiz';
 import { loadSurahAyahs, type UthmaniAyah } from '@/utils/quran-text';
+import {
+  clearVerifySession,
+  loadVerifySession,
+  saveVerifySession,
+} from '@/utils/verify-session-storage';
 
 type VerifyStage = 'setup' | 'loading-ayah' | 'voice-check' | 'letter-quiz' | 'ayah-complete' | 'summary';
+type UrlStepParam = 'voice' | 'quiz' | 'complete' | 'summary';
+
+function readSearchParam(
+  params: Record<string, string | string[] | undefined>,
+  key: string
+): string | undefined {
+  const raw = params[key];
+  if (typeof raw === 'string' && raw.length > 0) {
+    return raw;
+  }
+  if (Array.isArray(raw) && typeof raw[0] === 'string' && raw[0].length > 0) {
+    return raw[0];
+  }
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const val = new URLSearchParams(window.location.search).get(key);
+    return val && val.length > 0 ? val : undefined;
+  }
+  return undefined;
+}
+
+function parsePositiveInt(value: string | undefined): number | null {
+  if (!value || !/^\d+$/.test(value)) return null;
+  const num = Number(value);
+  return Number.isInteger(num) && num >= 1 ? num : null;
+}
+
+function stageToUrlStep(stage: VerifyStage): UrlStepParam | undefined {
+  switch (stage) {
+    case 'voice-check':
+      return 'voice';
+    case 'letter-quiz':
+      return 'quiz';
+    case 'ayah-complete':
+      return 'complete';
+    case 'summary':
+      return 'summary';
+    default:
+      return undefined;
+  }
+}
 
 export type PreviousAyahCue = {
   ayahNumber: number;
@@ -62,6 +115,14 @@ function buildPreviousAyahCues(
 export default function VerifyScreen() {
   const theme = useTheme();
   const router = useRouter();
+  const params = useLocalSearchParams<{
+    mode?: string;
+    pickSurah?: string;
+    edit?: string;
+    surah?: string;
+    ayah?: string;
+    step?: string;
+  }>();
   const insets = useSafeAreaInsets();
   const { canInstall, promptInstall } = usePwaInstall();
   const tilawa = useTilawaAyahCheck();
@@ -71,16 +132,18 @@ export default function VerifyScreen() {
     useSettings();
 
   const [mode, setMode] = useState<VerifyMode>(settings.defaultVerifyMode);
-  const [selectedSurah, setSelectedSurah] = useState<number>(1);
-  const [startAyah, setStartAyah] = useState<number>(1);
+  const [pickerSurahNumber, setPickerSurahNumber] = useState<number | null>(null);
+  const [isEditingMemorized, setIsEditingMemorized] = useState(false);
 
   const [stage, setStage] = useState<VerifyStage>('setup');
   const [activeAyah, setActiveAyah] = useState<ActiveAyahContext | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [records, setRecords] = useState<VerifiedAyahRecord[]>([]);
+  const [isHydratedFromUrl, setIsHydratedFromUrl] = useState(false);
 
   const seenRandomKeysRef = useRef<Set<string>>(new Set());
-  const initializedModeRef = useRef(false);
+  const hydratedFromUrlRef = useRef(false);
+  const lastSyncedUrlKeyRef = useRef<string | null>(null);
 
   const activeTier: TilawaModelTier = settings.tilawaTier === 'full' ? 'full' : 'lite';
 
@@ -150,13 +213,6 @@ export default function VerifyScreen() {
   );
 
   useEffect(() => {
-    if (isLoaded && !initializedModeRef.current) {
-      initializedModeRef.current = true;
-      setMode(settings.defaultVerifyMode);
-    }
-  }, [isLoaded, settings.defaultVerifyMode]);
-
-  useEffect(() => {
     if (stage !== 'voice-check') {
       stopRecitation();
     }
@@ -177,7 +233,14 @@ export default function VerifyScreen() {
   }, [router, stopRecitation, tilawa]);
 
   const prepareSpecificAyah = useCallback(
-    async (surahNum: number, ayahNum: number) => {
+    async (
+      surahNum: number,
+      ayahNum: number,
+      options?: {
+        targetStage?: 'voice-check' | 'letter-quiz' | 'ayah-complete';
+        voiceVerified?: boolean;
+      }
+    ) => {
       stopRecitation();
       setStage('loading-ayah');
       setLoadError(null);
@@ -194,6 +257,11 @@ export default function VerifyScreen() {
         const previousAyahs = buildPreviousAyahCues(surahNum, ayahNum, ayahs);
         const questions = generateAyahQuestions(surahNum, surahName, ayahNum, target.rawText);
 
+        let resolvedStage: VerifyStage = options?.targetStage ?? 'voice-check';
+        if (resolvedStage === 'letter-quiz' && questions.length === 0) {
+          resolvedStage = 'voice-check';
+        }
+
         setActiveAyah({
           surahNumber: surahNum,
           surahName,
@@ -202,9 +270,9 @@ export default function VerifyScreen() {
           totalWords: target.words.length,
           previousAyahs,
           questions,
-          voiceVerified: false,
+          voiceVerified: options?.voiceVerified ?? false,
         });
-        setStage('voice-check');
+        setStage(resolvedStage);
       } catch (err) {
         setLoadError(err instanceof Error ? err.message : 'Unable to load Quran text.');
         setStage('setup');
@@ -290,6 +358,157 @@ export default function VerifyScreen() {
     },
     [memorizedSurahs, stopRecitation, tilawa]
   );
+
+  // Hydrate initial state from URL query params and sessionStorage once ready
+  useEffect(() => {
+    if (!isLoaded || checkingModels || needsModelDownload || hydratedFromUrlRef.current) return;
+    hydratedFromUrlRef.current = true;
+
+    const stored = loadVerifySession();
+    if (stored) {
+      setRecords(stored.records);
+      seenRandomKeysRef.current = new Set(stored.seenRandomKeys);
+    }
+
+    const rawMode = readSearchParam(params, 'mode');
+    const resolvedMode: VerifyMode =
+      rawMode === 'random' || rawMode === 'specific' ? rawMode : settings.defaultVerifyMode;
+    setMode(resolvedMode);
+
+    const urlStep = readSearchParam(params, 'step');
+    const urlSurah = parsePositiveInt(readSearchParam(params, 'surah'));
+    const urlAyah = parsePositiveInt(readSearchParam(params, 'ayah'));
+    const urlPickSurah = parsePositiveInt(readSearchParam(params, 'pickSurah'));
+    const urlEdit = readSearchParam(params, 'edit') === '1';
+
+    if (urlStep === 'summary') {
+      if ((stored?.records.length ?? 0) > 0) {
+        setStage('summary');
+      }
+    } else if (
+      (urlStep === 'voice' || urlStep === 'quiz' || urlStep === 'complete') &&
+      urlSurah &&
+      urlAyah
+    ) {
+      const surahInfo = getSurahByNumber(urlSurah);
+      if (surahInfo && urlAyah <= surahInfo.verses) {
+        if (urlStep === 'complete') {
+          if ((stored?.records.length ?? 0) > 0) {
+            const matchedRecord = stored?.records.find(
+              (r) => r.surahNumber === urlSurah && r.ayahNumber === urlAyah
+            );
+            const voiceVerified =
+              matchedRecord?.voiceVerified ??
+              (stored?.activeVoiceVerified?.surah === urlSurah &&
+              stored?.activeVoiceVerified?.ayah === urlAyah
+                ? stored.activeVoiceVerified.voiceVerified
+                : true);
+            void prepareSpecificAyah(urlSurah, urlAyah, {
+              targetStage: 'ayah-complete',
+              voiceVerified,
+            });
+          } else {
+            void prepareSpecificAyah(urlSurah, urlAyah, {
+              targetStage: 'voice-check',
+              voiceVerified: false,
+            });
+          }
+        } else if (urlStep === 'quiz') {
+          const voiceVerified = Boolean(
+            stored?.activeVoiceVerified &&
+              stored.activeVoiceVerified.surah === urlSurah &&
+              stored.activeVoiceVerified.ayah === urlAyah &&
+              stored.activeVoiceVerified.voiceVerified
+          );
+          void prepareSpecificAyah(urlSurah, urlAyah, {
+            targetStage: 'letter-quiz',
+            voiceVerified,
+          });
+        } else {
+          void prepareSpecificAyah(urlSurah, urlAyah, {
+            targetStage: 'voice-check',
+            voiceVerified: false,
+          });
+        }
+      }
+    } else if (resolvedMode === 'specific' && urlPickSurah) {
+      const surahInfo = getSurahByNumber(urlPickSurah);
+      if (surahInfo) {
+        setPickerSurahNumber(urlPickSurah);
+      }
+    } else if (resolvedMode === 'random' && urlEdit) {
+      setIsEditingMemorized(true);
+    }
+
+    setIsHydratedFromUrl(true);
+  }, [
+    checkingModels,
+    isLoaded,
+    needsModelDownload,
+    params,
+    prepareSpecificAyah,
+    settings.defaultVerifyMode,
+  ]);
+
+  // Sync URL query params whenever hydrated verify state changes
+  useEffect(() => {
+    if (!isHydratedFromUrl || needsModelDownload || stage === 'loading-ayah') return;
+
+    const step = stageToUrlStep(stage);
+    const hasActiveAyah =
+      (stage === 'voice-check' || stage === 'letter-quiz' || stage === 'ayah-complete') &&
+      Boolean(activeAyah);
+    const surah = hasActiveAyah && activeAyah ? String(activeAyah.surahNumber) : undefined;
+    const ayah = hasActiveAyah && activeAyah ? String(activeAyah.ayahNumber) : undefined;
+    const pickSurah =
+      stage === 'setup' && mode === 'specific' && pickerSurahNumber
+        ? String(pickerSurahNumber)
+        : undefined;
+    const edit = stage === 'setup' && mode === 'random' && isEditingMemorized ? '1' : undefined;
+
+    const syncKey = JSON.stringify([mode, step, surah, ayah, pickSurah, edit]);
+    if (syncKey === lastSyncedUrlKeyRef.current) return;
+    lastSyncedUrlKeyRef.current = syncKey;
+
+    router.setParams({
+      mode,
+      step,
+      surah,
+      ayah,
+      pickSurah,
+      edit,
+    } as Record<string, string | undefined>);
+  }, [
+    activeAyah,
+    isEditingMemorized,
+    isHydratedFromUrl,
+    mode,
+    needsModelDownload,
+    pickerSurahNumber,
+    router,
+    stage,
+  ]);
+
+  // Persist active session records and flags in web sessionStorage
+  useEffect(() => {
+    if (!isHydratedFromUrl) return;
+    if (stage === 'setup' && records.length === 0 && !activeAyah) {
+      clearVerifySession();
+      return;
+    }
+
+    saveVerifySession({
+      records,
+      seenRandomKeys: Array.from(seenRandomKeysRef.current),
+      activeVoiceVerified: activeAyah
+        ? {
+            surah: activeAyah.surahNumber,
+            ayah: activeAyah.ayahNumber,
+            voiceVerified: activeAyah.voiceVerified,
+          }
+        : undefined,
+    });
+  }, [activeAyah, isHydratedFromUrl, records, stage]);
 
   // Transition automatically when tilawa.lastResult passes (either auto-complete or manual stop)
   useEffect(() => {
@@ -377,9 +596,11 @@ export default function VerifyScreen() {
     if (records.length > 0 && stage !== 'summary') {
       setStage('summary');
     } else {
+      seenRandomKeysRef.current.clear();
       setRecords([]);
       setActiveAyah(null);
       setStage('setup');
+      clearVerifySession();
     }
   };
 
@@ -465,7 +686,7 @@ export default function VerifyScreen() {
           )}
 
           {stage === 'setup' &&
-            (!isLoaded || checkingModels ? (
+            (!isLoaded || checkingModels || (!needsModelDownload && !isHydratedFromUrl) ? (
               <View style={styles.centerBox}>
                 <ActivityIndicator size="large" color={theme.primary} />
                 <Text
@@ -491,11 +712,15 @@ export default function VerifyScreen() {
             ) : (
               <ModeSetup
                 mode={mode}
-                onChangeMode={setMode}
-                selectedSurah={selectedSurah}
-                onChangeSurah={setSelectedSurah}
-                startAyah={startAyah}
-                onChangeStartAyah={setStartAyah}
+                onChangeMode={(nextMode) => {
+                  setPickerSurahNumber(null);
+                  setIsEditingMemorized(false);
+                  setMode(nextMode);
+                }}
+                pickerSurahNumber={pickerSurahNumber}
+                onChangePickerSurahNumber={setPickerSurahNumber}
+                isEditingMemorized={isEditingMemorized}
+                onChangeEditingMemorized={setIsEditingMemorized}
                 memorizedSurahs={memorizedSurahs}
                 onSaveMemorizedSurahs={saveMemorizedSurahsList}
                 tier={settings.tilawaTier}
@@ -514,9 +739,9 @@ export default function VerifyScreen() {
                 onDownloadActiveTier={() => {
                   void handleDownloadInitialModel(activeTier);
                 }}
-                onStartSpecific={() => {
+                onStartSpecific={(surahNum, ayahNum) => {
                   setRecords([]);
-                  void prepareSpecificAyah(selectedSurah, startAyah);
+                  void prepareSpecificAyah(surahNum, ayahNum);
                 }}
                 onStartRandom={(overridePool) => {
                   setRecords([]);
@@ -621,9 +846,11 @@ export default function VerifyScreen() {
               records={records}
               arabicFontScale={settings.arabicFontScale}
               onStartNewSession={() => {
+                seenRandomKeysRef.current.clear();
                 setRecords([]);
                 setActiveAyah(null);
                 setStage('setup');
+                clearVerifySession();
               }}
               onGoHome={() => router.replace('/')}
             />

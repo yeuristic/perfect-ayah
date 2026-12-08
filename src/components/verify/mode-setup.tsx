@@ -1,6 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import { MemorizedSurahPicker } from '@/components/verify/memorized-surah-picker';
 import { Fonts, Radii, Spacing } from '@/constants/theme';
@@ -15,10 +24,10 @@ export type VerifyMode = 'specific' | 'random';
 type ModeSetupProps = {
   mode: VerifyMode;
   onChangeMode: (mode: VerifyMode) => void;
-  selectedSurah: number;
-  onChangeSurah: (surahNumber: number) => void;
-  startAyah: number;
-  onChangeStartAyah: (ayah: number) => void;
+  pickerSurahNumber?: number | null;
+  onChangePickerSurahNumber?: (surahNumber: number | null) => void;
+  isEditingMemorized?: boolean;
+  onChangeEditingMemorized?: (editing: boolean) => void;
   memorizedSurahs: number[] | null;
   onSaveMemorizedSurahs: (surahNumbers: number[]) => Promise<void>;
   tier: TilawaTier;
@@ -31,17 +40,17 @@ type ModeSetupProps = {
   isActiveTierReady?: boolean;
   isActiveTierDownloaded?: boolean;
   onDownloadActiveTier?: () => void;
-  onStartSpecific: () => void;
+  onStartSpecific: (surahNumber: number, ayahNumber: number) => void;
   onStartRandom: (overrideList?: number[]) => void;
 };
 
 export function ModeSetup({
   mode,
   onChangeMode,
-  selectedSurah,
-  onChangeSurah,
-  startAyah,
-  onChangeStartAyah,
+  pickerSurahNumber: controlledPickerSurah,
+  onChangePickerSurahNumber,
+  isEditingMemorized: controlledEditingMemorized,
+  onChangeEditingMemorized,
   memorizedSurahs,
   onSaveMemorizedSurahs,
   tier,
@@ -60,10 +69,32 @@ export function ModeSetup({
   const theme = useTheme();
   const [filterScope, setFilterScope] = useState<'popular' | 'all'>('popular');
   const [searchQuery, setSearchQuery] = useState('');
-  const [isEditingMemorized, setIsEditingMemorized] = useState(false);
+  const [internalEditingMemorized, setInternalEditingMemorized] = useState(false);
+  const [internalPickerSurah, setInternalPickerSurah] = useState<number | null>(null);
+  const [ayahSearch, setAyahSearch] = useState('');
 
-  const currentSurahInfo = getSurahByNumber(selectedSurah) ?? SURAH_CATALOG[0];
+  const isEditingMemorized =
+    controlledEditingMemorized !== undefined
+      ? controlledEditingMemorized
+      : internalEditingMemorized;
+  const setIsEditingMemorized = (editing: boolean) => {
+    if (controlledEditingMemorized === undefined) {
+      setInternalEditingMemorized(editing);
+    }
+    onChangeEditingMemorized?.(editing);
+  };
+
+  const pickerSurahNumber =
+    controlledPickerSurah !== undefined ? controlledPickerSurah : internalPickerSurah;
+  const setPickerSurahNumber = (surahNum: number | null) => {
+    if (controlledPickerSurah === undefined) {
+      setInternalPickerSurah(surahNum);
+    }
+    onChangePickerSurahNumber?.(surahNum);
+  };
+
   const activeQariInfo = getQariById(selectedQari);
+  const pickerSurah = pickerSurahNumber !== null ? getSurahByNumber(pickerSurahNumber) : undefined;
 
   const visibleSurahs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -81,15 +112,18 @@ export function ModeSetup({
     );
   }, [filterScope, searchQuery]);
 
-  const ayahQuickOptions = useMemo(() => {
-    const max = currentSurahInfo.verses;
-    if (max <= 12) {
-      return Array.from({ length: max }, (_, idx) => idx + 1);
-    }
-    return [1, 2, 5, 10, Math.min(20, max), max].filter(
-      (v, idx, arr) => v >= 1 && v <= max && arr.indexOf(v) === idx
-    );
-  }, [currentSurahInfo.verses]);
+  const filteredAyahNumbers = useMemo(() => {
+    if (!pickerSurah) return [];
+    const all = Array.from({ length: pickerSurah.verses }, (_, idx) => idx + 1);
+    const trimmed = ayahSearch.trim().replace(/\D/g, '');
+    if (!trimmed) return all;
+    return all.filter((num) => String(num).includes(trimmed));
+  }, [ayahSearch, pickerSurah]);
+
+  const closeAyahPicker = () => {
+    setPickerSurahNumber(null);
+    setAyahSearch('');
+  };
 
   const needsInitialMemorizedSetup =
     mode === 'random' && (!memorizedSurahs || memorizedSurahs.length === 0 || isEditingMemorized);
@@ -173,7 +207,10 @@ export function ModeSetup({
         <Pressable
           accessibilityRole="tab"
           accessibilityState={{ selected: mode === 'random' }}
-          onPress={() => onChangeMode('random')}
+          onPress={() => {
+            closeAyahPicker();
+            onChangeMode('random');
+          }}
           style={({ pressed }) => [
             styles.modeTab,
             mode === 'random' && {
@@ -203,112 +240,6 @@ export function ModeSetup({
 
       {mode === 'specific' ? (
         <View style={styles.specificPanel}>
-          <View
-            style={[
-              styles.selectedSummaryCard,
-              { backgroundColor: theme.surface, borderColor: theme.accent },
-            ]}>
-            <View style={styles.selectedTop}>
-              <View style={styles.selectedInfo}>
-                <Text style={[styles.eyebrow, { color: theme.accent, fontFamily: Fonts.sans }]}>
-                  SELECTED PASSAGE
-                </Text>
-                <Text style={[styles.selectedSurahTitle, { color: theme.text, fontFamily: Fonts.serif }]}>
-                  {currentSurahInfo.surahNumber}. {currentSurahInfo.name}
-                </Text>
-                <Text
-                  style={[
-                    styles.selectedSurahMeta,
-                    { color: theme.textSecondary, fontFamily: Fonts.sans },
-                  ]}>
-                  {currentSurahInfo.meaning} · {currentSurahInfo.verses} verses
-                </Text>
-              </View>
-
-              <View style={styles.stepperBox}>
-                <Text
-                  style={[
-                    styles.stepperLabel,
-                    { color: theme.textMuted, fontFamily: Fonts.sans },
-                  ]}>
-                  Starting Ayah
-                </Text>
-                <View style={styles.stepperControls}>
-                  <Pressable
-                    onPress={() => onChangeStartAyah(Math.max(1, startAyah - 1))}
-                    style={({ pressed }) => [
-                      styles.stepBtn,
-                      { backgroundColor: theme.surfaceTinted, borderColor: theme.borderStrong },
-                      pressed && styles.pressed,
-                    ]}>
-                    <Ionicons name="remove" size={16} color={theme.text} />
-                  </Pressable>
-                  <Text style={[styles.stepValue, { color: theme.primary, fontFamily: Fonts.sans }]}>
-                    {startAyah}
-                  </Text>
-                  <Pressable
-                    onPress={() =>
-                      onChangeStartAyah(Math.min(currentSurahInfo.verses, startAyah + 1))
-                    }
-                    style={({ pressed }) => [
-                      styles.stepBtn,
-                      { backgroundColor: theme.surfaceTinted, borderColor: theme.borderStrong },
-                      pressed && styles.pressed,
-                    ]}>
-                    <Ionicons name="add" size={16} color={theme.text} />
-                  </Pressable>
-                </View>
-              </View>
-            </View>
-
-            <View style={styles.quickAyahRow}>
-              {ayahQuickOptions.map((ayahNum) => {
-                const active = ayahNum === startAyah;
-                return (
-                  <Pressable
-                    key={ayahNum}
-                    onPress={() => onChangeStartAyah(ayahNum)}
-                    style={({ pressed }) => [
-                      styles.quickAyahPill,
-                      {
-                        backgroundColor: active ? theme.primary : theme.surfaceTinted,
-                        borderColor: active ? theme.primary : theme.border,
-                      },
-                      pressed && styles.pressed,
-                    ]}>
-                    <Text
-                      style={[
-                        styles.quickAyahText,
-                        {
-                          color: active ? theme.primaryText : theme.textSecondary,
-                          fontFamily: Fonts.sans,
-                        },
-                      ]}>
-                      Ayah {ayahNum}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <Pressable
-              onPress={onStartSpecific}
-              style={({ pressed }) => [
-                styles.primaryCta,
-                { backgroundColor: theme.primary },
-                pressed && styles.pressed,
-              ]}>
-              <Ionicons name="mic-outline" size={18} color={theme.primaryText} />
-              <Text
-                style={[
-                  styles.primaryCtaText,
-                  { color: theme.primaryText, fontFamily: Fonts.sans },
-                ]}>
-                Start Verification ({currentSurahInfo.name} · Ayah {startAyah})
-              </Text>
-            </Pressable>
-          </View>
-
           <View style={styles.filterRow}>
             <Pressable
               onPress={() => setFilterScope('popular')}
@@ -376,57 +307,51 @@ export function ModeSetup({
           </View>
 
           <View style={styles.surahList}>
-            {visibleSurahs.map((surah) => {
-              const isSelected = surah.surahNumber === selectedSurah;
-              return (
-                <Pressable
-                  key={surah.surahNumber}
-                  onPress={() => {
-                    onChangeSurah(surah.surahNumber);
-                    onChangeStartAyah(1);
-                  }}
-                  style={({ pressed }) => [
-                    styles.surahItem,
-                    {
-                      backgroundColor: isSelected ? theme.primarySoft : theme.surface,
-                      borderColor: isSelected ? theme.primary : theme.border,
-                    },
-                    pressed && styles.pressed,
+            {visibleSurahs.map((surah) => (
+              <Pressable
+                key={surah.surahNumber}
+                accessibilityRole="button"
+                accessibilityLabel={`Choose starting ayah for ${surah.name}`}
+                onPress={() => {
+                  setPickerSurahNumber(surah.surahNumber);
+                  setAyahSearch('');
+                }}
+                style={({ pressed }) => [
+                  styles.surahItem,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                  },
+                  pressed && styles.pressed,
+                ]}>
+                <View
+                  style={[
+                    styles.surahNumberBox,
+                    { backgroundColor: theme.surfaceTinted },
                   ]}>
-                  <View
+                  <Text
                     style={[
-                      styles.surahNumberBox,
-                      {
-                        backgroundColor: isSelected ? theme.primary : theme.surfaceTinted,
-                      },
+                      styles.surahNumberText,
+                      { color: theme.primary, fontFamily: Fonts.sans },
                     ]}>
-                    <Text
-                      style={[
-                        styles.surahNumberText,
-                        {
-                          color: isSelected ? theme.primaryText : theme.textSecondary,
-                          fontFamily: Fonts.sans,
-                        },
-                      ]}>
-                      {surah.surahNumber}
-                    </Text>
-                  </View>
-                  <View style={styles.surahTextCol}>
-                    <Text style={[styles.surahItemName, { color: theme.text, fontFamily: Fonts.sans }]}>
-                      {surah.name}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.surahItemSub,
-                        { color: theme.textSecondary, fontFamily: Fonts.sans },
-                      ]}>
-                      {surah.meaning} · {surah.verses} verses
-                    </Text>
-                  </View>
-                  {isSelected && <Ionicons name="checkmark-circle" size={20} color={theme.primary} />}
-                </Pressable>
-              );
-            })}
+                    {surah.surahNumber}
+                  </Text>
+                </View>
+                <View style={styles.surahTextCol}>
+                  <Text style={[styles.surahItemName, { color: theme.text, fontFamily: Fonts.sans }]}>
+                    {surah.name}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.surahItemSub,
+                      { color: theme.textSecondary, fontFamily: Fonts.sans },
+                    ]}>
+                    {surah.meaning} · {surah.verses} verses
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
+              </Pressable>
+            ))}
           </View>
         </View>
       ) : needsInitialMemorizedSetup ? (
@@ -603,6 +528,147 @@ export function ModeSetup({
           </Text>
         </Pressable>
       </View>
+
+      <Modal
+        visible={Boolean(pickerSurah)}
+        transparent
+        animationType="fade"
+        onRequestClose={closeAyahPicker}>
+        <View style={styles.modalOverlay}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close ayah picker"
+            onPress={closeAyahPicker}
+            style={styles.modalBackdrop}
+          />
+          {pickerSurah && (
+            <View
+              style={[
+                styles.modalCard,
+                { backgroundColor: theme.surface, borderColor: theme.borderStrong },
+              ]}>
+              <View style={styles.modalHeader}>
+                <View style={styles.modalHeaderLeft}>
+                  <View style={[styles.modalSurahBadge, { backgroundColor: theme.primary }]}>
+                    <Text
+                      style={[
+                        styles.modalSurahBadgeText,
+                        { color: theme.primaryText, fontFamily: Fonts.sans },
+                      ]}>
+                      {pickerSurah.surahNumber}
+                    </Text>
+                  </View>
+                  <View style={styles.modalHeaderTextCol}>
+                    <Text
+                      style={[
+                        styles.modalSurahTitle,
+                        { color: theme.text, fontFamily: Fonts.serif },
+                      ]}>
+                      {pickerSurah.name}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.modalSurahMeta,
+                        { color: theme.textSecondary, fontFamily: Fonts.sans },
+                      ]}>
+                      {pickerSurah.meaning} · {pickerSurah.verses} verses
+                    </Text>
+                  </View>
+                </View>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close dialog"
+                  onPress={closeAyahPicker}
+                  style={({ pressed }) => [styles.modalCloseBtn, pressed && styles.pressed]}>
+                  <Ionicons name="close" size={20} color={theme.textMuted} />
+                </Pressable>
+              </View>
+
+              <Text
+                style={[
+                  styles.modalPromptLabel,
+                  { color: theme.textSecondary, fontFamily: Fonts.sans },
+                ]}>
+                Select starting ayah
+              </Text>
+
+              {pickerSurah.verses > 30 && (
+                <View
+                  style={[
+                    styles.modalSearchBox,
+                    { backgroundColor: theme.surfaceTinted, borderColor: theme.borderStrong },
+                  ]}>
+                  <Ionicons name="search" size={15} color={theme.textMuted} />
+                  <TextInput
+                    value={ayahSearch}
+                    onChangeText={setAyahSearch}
+                    keyboardType="number-pad"
+                    placeholder={`Jump to ayah (1–${pickerSurah.verses})`}
+                    placeholderTextColor={theme.textMuted}
+                    style={[styles.modalSearchInput, { color: theme.text, fontFamily: Fonts.sans }]}
+                  />
+                  {ayahSearch.length > 0 && (
+                    <Pressable onPress={() => setAyahSearch('')}>
+                      <Ionicons name="close-circle" size={17} color={theme.textMuted} />
+                    </Pressable>
+                  )}
+                </View>
+              )}
+
+              <ScrollView
+                style={styles.ayahGridScroll}
+                contentContainerStyle={styles.ayahGrid}
+                showsVerticalScrollIndicator>
+                {filteredAyahNumbers.length === 0 ? (
+                  <Text
+                    style={[
+                      styles.emptyAyahText,
+                      { color: theme.textMuted, fontFamily: Fonts.sans },
+                    ]}>
+                    No ayah matching &ldquo;{ayahSearch.trim()}&rdquo; in {pickerSurah.name} (1–
+                    {pickerSurah.verses}).
+                  </Text>
+                ) : (
+                  filteredAyahNumbers.map((ayahNum) => {
+                    const isFirst = ayahNum === 1;
+                    return (
+                      <Pressable
+                        key={ayahNum}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Start ${pickerSurah.name} Ayah ${ayahNum}`}
+                        onPress={() => {
+                          const targetSurah = pickerSurah.surahNumber;
+                          closeAyahPicker();
+                          onStartSpecific(targetSurah, ayahNum);
+                        }}
+                        style={({ pressed }) => [
+                          styles.ayahNumberCell,
+                          {
+                            backgroundColor: isFirst ? theme.primarySoft : theme.surfaceTinted,
+                            borderColor: isFirst ? theme.primary : theme.borderStrong,
+                          },
+                          pressed && styles.pressed,
+                        ]}>
+                        <Text
+                          style={[
+                            styles.ayahNumberText,
+                            {
+                              color: isFirst ? theme.primary : theme.text,
+                              fontFamily: Fonts.sans,
+                            },
+                          ]}>
+                          {ayahNum}
+                        </Text>
+                      </Pressable>
+                    );
+                  })
+                )}
+              </ScrollView>
+            </View>
+          )}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -667,24 +733,6 @@ const styles = StyleSheet.create({
   specificPanel: {
     gap: Spacing.three,
   },
-  selectedSummaryCard: {
-    borderRadius: Radii.xl,
-    borderWidth: 1.5,
-    padding: Spacing.three,
-    gap: Spacing.three,
-  },
-  selectedTop: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  selectedInfo: {
-    flex: 1,
-    minWidth: 180,
-    gap: 3,
-  },
   eyebrow: {
     fontSize: 11,
     fontWeight: '700',
@@ -698,48 +746,6 @@ const styles = StyleSheet.create({
   selectedSurahMeta: {
     fontSize: 13.5,
     lineHeight: 20,
-  },
-  stepperBox: {
-    gap: 6,
-    alignItems: 'flex-start',
-  },
-  stepperLabel: {
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  stepperControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  stepBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepValue: {
-    fontSize: 18,
-    fontWeight: '700',
-    minWidth: 28,
-    textAlign: 'center',
-  },
-  quickAyahRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  quickAyahPill: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-  },
-  quickAyahText: {
-    fontSize: 12.5,
-    fontWeight: '600',
   },
   primaryCta: {
     flexDirection: 'row',
@@ -920,6 +926,113 @@ const styles = StyleSheet.create({
   configureBtnText: {
     fontSize: 13,
     fontWeight: '700',
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.three,
+  },
+  modalBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 440,
+    maxHeight: '82%',
+    borderRadius: Radii.xl,
+    borderWidth: 1,
+    padding: Spacing.four,
+    gap: Spacing.three,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  modalHeaderLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  modalSurahBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalSurahBadgeText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  modalHeaderTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  modalSurahTitle: {
+    fontSize: 21,
+    lineHeight: 26,
+    fontWeight: '600',
+  },
+  modalSurahMeta: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  modalCloseBtn: {
+    padding: 4,
+  },
+  modalPromptLabel: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  modalSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  modalSearchInput: {
+    flex: 1,
+    fontSize: 14,
+    paddingVertical: 0,
+  },
+  ayahGridScroll: {
+    flexGrow: 0,
+  },
+  ayahGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingBottom: 4,
+  },
+  ayahNumberCell: {
+    width: 54,
+    height: 44,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ayahNumberText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  emptyAyahText: {
+    width: '100%',
+    textAlign: 'center',
+    fontSize: 13.5,
+    paddingVertical: Spacing.four,
   },
   pressed: {
     opacity: 0.8,
