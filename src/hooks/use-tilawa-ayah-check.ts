@@ -16,13 +16,36 @@ import type {
 export type EngineStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type ListenStatus = 'idle' | 'starting' | 'listening' | 'checking';
 
+export type AyahVoiceProgress = {
+  ayahNumber: number;
+  heardWords: number;
+  furthestWord: number;
+  totalWords: number;
+  mistakeCount: number;
+  voicePassed: boolean;
+};
+
 export type VoiceCheckResult = {
   passed: boolean;
-  reason: 'passed' | 'mistakes' | 'incomplete';
-  mistakeCount: number;
+  reason: 'passed' | 'incomplete';
+  recitedAyahs: AyahVoiceProgress[];
+  totalMistakeCount: number;
   heardWords: number;
   totalWords: number;
 };
+
+function groupActiveMistakesByAyah(
+  mistakes: Iterable<CheckerEvent>,
+  surah: number
+): Map<number, number> {
+  const byAyah = new Map<number, number>();
+  for (const m of mistakes) {
+    const isActive = m.state === 'confirmed' || (m.state === 'suspected' && m.due === true);
+    if (!isActive || m.location.surah !== surah) continue;
+    byAyah.set(m.location.ayah, (byAyah.get(m.location.ayah) ?? 0) + 1);
+  }
+  return byAyah;
+}
 
 function formatTilawaError(err: unknown): string {
   const name = err instanceof Error ? err.name : '';
@@ -76,6 +99,8 @@ export function useTilawaAyahCheck() {
   const [positionState, setPositionState] = useState<TrackerState | 'idle'>('idle');
   const [heardWordCount, setHeardWordCount] = useState(0);
   const [furthestWordIndex, setFurthestWordIndex] = useState(0);
+  const [ayahProgressList, setAyahProgressList] = useState<AyahVoiceProgress[]>([]);
+  const [activeTrackingAyah, setActiveTrackingAyah] = useState<number | null>(null);
   const [audioLevelDb, setAudioLevelDb] = useState(-60);
   const [liveMistakeCount, setLiveMistakeCount] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -88,22 +113,27 @@ export function useTilawaAyahCheck() {
   const preloadAbortRef = useRef<AbortController | null>(null);
   const loadedTierRef = useRef<TilawaTier | null>(loadedTier);
   const cancelRequestedRef = useRef(false);
-  const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingStopRef = useRef<Promise<VoiceCheckResult> | null>(null);
 
   useEffect(() => {
     loadedTierRef.current = loadedTier;
   }, [loadedTier]);
 
-  const targetRef = useRef<{ surah: number; ayah: number; totalWords: number }>({
+  const targetRef = useRef<{
+    surah: number;
+    startAyah: number;
+    toAyah: number;
+    wordCounts: Record<number, number>;
+  }>({
     surah: 1,
-    ayah: 1,
-    totalWords: 1,
+    startAyah: 1,
+    toAyah: 1,
+    wordCounts: { 1: 1 },
   });
-  const heardWordsRef = useRef<Set<number>>(new Set());
-  const furthestWordRef = useRef(0);
+  const ayahHeardRef = useRef<Map<number, { heardWords: Set<number>; furthestWord: number }>>(
+    new Map()
+  );
   const mistakesMapRef = useRef<Map<string, CheckerEvent>>(new Map());
-  const liveMistakeCountRef = useRef(0);
 
   useEffect(() => {
     if (Platform.OS === 'web' && tilawaEngine.isSupported) {
@@ -111,15 +141,26 @@ export function useTilawaAyahCheck() {
     }
   }, []);
 
-  const clearAutoTimer = useCallback(() => {
-    if (autoTimerRef.current) {
-      clearTimeout(autoTimerRef.current);
-      autoTimerRef.current = null;
-    }
+  const buildProgressList = useCallback((mistakesByAyah: Map<number, number>): AyahVoiceProgress[] => {
+    const wordCounts = targetRef.current.wordCounts;
+    const sortedAyahs = Array.from(ayahHeardRef.current.keys()).sort((a, b) => a - b);
+
+    return sortedAyahs.map((ayahNum) => {
+      const entry = ayahHeardRef.current.get(ayahNum)!;
+      const totalWords = wordCounts[ayahNum] ?? Math.max(1, entry.furthestWord);
+      const mistakeCount = mistakesByAyah.get(ayahNum) ?? 0;
+      return {
+        ayahNumber: ayahNum,
+        heardWords: entry.heardWords.size,
+        furthestWord: entry.furthestWord,
+        totalWords,
+        mistakeCount,
+        voicePassed: mistakeCount === 0,
+      };
+    });
   }, []);
 
   const cleanupHandles = useCallback(async () => {
-    clearAutoTimer();
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
@@ -146,7 +187,7 @@ export function useTilawaAyahCheck() {
         // Ignore cleanup errors
       }
     }
-  }, [clearAutoTimer]);
+  }, []);
 
   useEffect(() => {
     const handlePageHide = () => {
@@ -173,7 +214,6 @@ export function useTilawaAyahCheck() {
     }
 
     const run = (async (): Promise<VoiceCheckResult> => {
-      clearAutoTimer();
       cancelRequestedRef.current = true;
       setListenStatus('checking');
 
@@ -205,27 +245,37 @@ export function useTilawaAyahCheck() {
         }
       }
 
-      const confirmedMistakes = finalMistakes.filter(
-        (m) => m.state === 'confirmed' || (m.state === 'suspected' && m.due === true)
-      );
+      const target = targetRef.current;
+      const mistakesByAyah = groupActiveMistakesByAyah(finalMistakes, target.surah);
+      const progressList = buildProgressList(mistakesByAyah);
 
-      const { totalWords } = targetRef.current;
-      const heardCount = heardWordsRef.current.size;
-      const furthest = furthestWordRef.current;
-      const requiredWords =
-        totalWords <= 2 ? totalWords : Math.max(1, Math.ceil(totalWords * 0.7));
+      const furthestReachedAyah =
+        progressList.length > 0 ? progressList[progressList.length - 1]!.ayahNumber : target.startAyah;
 
-      const hasCoverage = furthest >= requiredWords || heardCount >= requiredWords;
-      const passed = confirmedMistakes.length === 0 && hasCoverage;
-      const reason: VoiceCheckResult['reason'] =
-        confirmedMistakes.length > 0 ? 'mistakes' : passed ? 'passed' : 'incomplete';
+      const recitedAyahs = progressList.filter((item) => {
+        if (item.ayahNumber < furthestReachedAyah) {
+          return true;
+        }
+        const requiredWords =
+          item.totalWords <= 2 ? item.totalWords : Math.max(1, Math.ceil(item.totalWords * 0.6));
+        return Math.max(item.heardWords, item.furthestWord) >= requiredWords;
+      });
+
+      const totalMistakeCount = recitedAyahs.reduce((sum, item) => sum + item.mistakeCount, 0);
+      const passed = recitedAyahs.length > 0;
+      const startEntry = ayahHeardRef.current.get(target.startAyah);
+      const startTotalWords = target.wordCounts[target.startAyah] ?? 1;
+      const startHeardWords = startEntry
+        ? Math.max(startEntry.heardWords.size, startEntry.furthestWord)
+        : 0;
 
       const result: VoiceCheckResult = {
         passed,
-        reason,
-        mistakeCount: confirmedMistakes.length,
-        heardWords: Math.max(heardCount, furthest),
-        totalWords,
+        reason: passed ? 'passed' : 'incomplete',
+        recitedAyahs,
+        totalMistakeCount,
+        heardWords: startHeardWords,
+        totalWords: startTotalWords,
       };
 
       setAudioLevelDb(-60);
@@ -240,63 +290,81 @@ export function useTilawaAyahCheck() {
     } finally {
       pendingStopRef.current = null;
     }
-  }, [clearAutoTimer]);
+  }, [buildProgressList]);
 
   const handleEngineEvent = useCallback(
     (event: { type: string; [key: string]: any }) => {
+      const target = targetRef.current;
+
       if (event.type === 'position') {
         setPositionState(event.state as TrackerState);
 
         if (event.state === 'locked' && event.observed && event.observed[0]) {
           const top = event.observed[0];
           const wordRef: WordRef = top.word;
-          const target = targetRef.current;
 
-          if (wordRef.surah === target.surah && wordRef.ayah === target.ayah) {
-            heardWordsRef.current.add(wordRef.word);
+          if (
+            wordRef.surah === target.surah &&
+            wordRef.ayah >= target.startAyah &&
+            wordRef.ayah <= target.toAyah
+          ) {
             const spanStart: WordRef | undefined = top.span?.start;
-            if (
-              spanStart &&
-              spanStart.surah === target.surah &&
-              spanStart.ayah === target.ayah
-            ) {
-              for (let w = spanStart.word; w <= wordRef.word; w++) {
-                heardWordsRef.current.add(w);
+            const fromAyah =
+              spanStart && spanStart.surah === target.surah
+                ? Math.max(target.startAyah, spanStart.ayah)
+                : wordRef.ayah;
+
+            for (let ayahNum = fromAyah; ayahNum <= wordRef.ayah; ayahNum++) {
+              let entry = ayahHeardRef.current.get(ayahNum);
+              if (!entry) {
+                entry = { heardWords: new Set<number>(), furthestWord: 0 };
+                ayahHeardRef.current.set(ayahNum, entry);
+              }
+              const maxW = target.wordCounts[ayahNum] ?? wordRef.word;
+              const startW =
+                spanStart && spanStart.surah === target.surah && ayahNum === spanStart.ayah
+                  ? Math.max(1, spanStart.word)
+                  : 1;
+              const endW = ayahNum === wordRef.ayah ? Math.min(maxW, wordRef.word) : maxW;
+
+              for (let w = startW; w <= endW; w++) {
+                entry.heardWords.add(w);
+              }
+              if (endW > entry.furthestWord) {
+                entry.furthestWord = endW;
               }
             }
 
-            if (wordRef.word > furthestWordRef.current) {
-              furthestWordRef.current = wordRef.word;
-              setFurthestWordIndex(wordRef.word);
-            }
-            setHeardWordCount(heardWordsRef.current.size);
+            const mistakesByAyah = groupActiveMistakesByAyah(
+              mistakesMapRef.current.values(),
+              target.surah
+            );
+            const nextList = buildProgressList(mistakesByAyah);
+            const totalHeard = nextList.reduce((sum, item) => sum + item.heardWords, 0);
+            const totalFurthest = nextList.reduce((sum, item) => sum + item.furthestWord, 0);
 
-            if (
-              furthestWordRef.current >= target.totalWords &&
-              target.totalWords > 0 &&
-              liveMistakeCountRef.current === 0 &&
-              !autoTimerRef.current
-            ) {
-              autoTimerRef.current = setTimeout(() => {
-                void stopAndEvaluate();
-              }, 900);
-            }
+            setActiveTrackingAyah(wordRef.ayah);
+            setAyahProgressList(nextList);
+            setHeardWordCount(totalHeard);
+            setFurthestWordIndex(totalFurthest);
           }
         }
       } else if (event.type === 'checker') {
         const checker = event as CheckerEvent;
         mistakesMapRef.current.set(checker.id, checker);
-        const activeMistakes = Array.from(mistakesMapRef.current.values()).filter(
-          (m) => m.state === 'confirmed' || (m.state === 'suspected' && m.due === true)
-        ).length;
-        liveMistakeCountRef.current = activeMistakes;
-        setLiveMistakeCount(activeMistakes);
-        if (activeMistakes > 0) {
-          clearAutoTimer();
+        const mistakesByAyah = groupActiveMistakesByAyah(
+          mistakesMapRef.current.values(),
+          target.surah
+        );
+        let activeMistakes = 0;
+        for (const count of mistakesByAyah.values()) {
+          activeMistakes += count;
         }
+        setLiveMistakeCount(activeMistakes);
+        setAyahProgressList(buildProgressList(mistakesByAyah));
       }
     },
-    [clearAutoTimer, stopAndEvaluate]
+    [buildProgressList]
   );
 
   const prepareModel = useCallback(async (tier: TilawaModelTier): Promise<boolean> => {
@@ -376,7 +444,13 @@ export function useTilawaAyahCheck() {
   }, []);
 
   const startListening = useCallback(
-    async (surah: number, ayah: number, totalWords: number, tier: TilawaTier = 'lite') => {
+    async (
+      surah: number,
+      startAyah: number,
+      toAyah: number,
+      wordCounts: Record<number, number>,
+      tier: TilawaTier = 'lite'
+    ) => {
       if (!tilawaEngine.isSupported) {
         setErrorMessage(
           tilawaEngine.getUnsupportedReason() ?? 'This device does not support voice checks.'
@@ -391,15 +465,15 @@ export function useTilawaAyahCheck() {
 
       await cleanupHandles();
 
-      targetRef.current = { surah, ayah, totalWords };
-      heardWordsRef.current = new Set();
-      furthestWordRef.current = 0;
+      targetRef.current = { surah, startAyah, toAyah, wordCounts };
+      ayahHeardRef.current = new Map();
       mistakesMapRef.current.clear();
-      liveMistakeCountRef.current = 0;
 
       setPositionState('idle');
       setHeardWordCount(0);
       setFurthestWordIndex(0);
+      setAyahProgressList([]);
+      setActiveTrackingAyah(null);
       setLiveMistakeCount(0);
       setAudioLevelDb(-60);
       setErrorMessage(null);
@@ -432,8 +506,8 @@ export function useTilawaAyahCheck() {
 
         const session = tilawa.startMemorization({
           surah,
-          fromAyah: ayah,
-          toAyah: ayah,
+          fromAyah: startAyah,
+          toAyah,
         });
 
         sessionRef.current = session;
@@ -482,11 +556,15 @@ export function useTilawaAyahCheck() {
     setAudioLevelDb(-60);
     setPositionState('idle');
     setListenStatus('idle');
+    setAyahProgressList([]);
+    setActiveTrackingAyah(null);
   }, [cleanupHandles]);
 
   const clearResult = useCallback(() => {
     setLastResult(null);
     setErrorMessage(null);
+    setAyahProgressList([]);
+    setActiveTrackingAyah(null);
   }, []);
 
   return {
@@ -500,6 +578,8 @@ export function useTilawaAyahCheck() {
     positionState,
     heardWordCount,
     furthestWordIndex,
+    ayahProgressList,
+    activeTrackingAyah,
     audioLevelDb,
     liveMistakeCount,
     errorMessage,

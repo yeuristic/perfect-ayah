@@ -6,7 +6,12 @@ import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { getQariById, QARI_CATALOG, type QariId } from '@/data/reciters';
 import { toArabicIndicNumber } from '@/data/surah-catalog';
 import { useTheme } from '@/hooks/use-theme';
-import type { EngineStatus, ListenStatus, VoiceCheckResult } from '@/hooks/use-tilawa-ayah-check';
+import type {
+  AyahVoiceProgress,
+  EngineStatus,
+  ListenStatus,
+  VoiceCheckResult,
+} from '@/hooks/use-tilawa-ayah-check';
 import type { RecitationPlaybackStatus } from '@/services/recitation/types';
 import type { LoadProgress, TrackerState } from '@/services/tilawa/types';
 import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-settings';
@@ -19,9 +24,11 @@ export type PreviousAyahItem = {
 type VoiceCheckStepProps = {
   surahNumber: number;
   surahName: string;
+  surahTotalVerses: number;
   ayahNumber: number;
   totalWords: number;
   wordBaseLengths?: number[];
+  ayahWordBaseLengths?: Record<number, number[]>;
   previousAyahs: PreviousAyahItem[];
   verifiedAyahCount: number;
   selectedQari: QariId;
@@ -42,6 +49,8 @@ type VoiceCheckStepProps = {
   positionState: TrackerState | 'idle';
   heardWordCount: number;
   furthestWordIndex: number;
+  ayahProgressList: AyahVoiceProgress[];
+  activeTrackingAyah: number | null;
   audioLevelDb: number;
   liveMistakeCount: number;
   errorMessage: string | null;
@@ -66,9 +75,11 @@ function formatMb(bytes: number): string {
 export function VoiceCheckStep({
   surahNumber,
   surahName,
+  surahTotalVerses,
   ayahNumber,
   totalWords,
   wordBaseLengths,
+  ayahWordBaseLengths,
   previousAyahs,
   verifiedAyahCount,
   selectedQari,
@@ -89,6 +100,8 @@ export function VoiceCheckStep({
   positionState,
   heardWordCount,
   furthestWordIndex,
+  ayahProgressList,
+  activeTrackingAyah,
   audioLevelDb,
   liveMistakeCount,
   errorMessage,
@@ -121,15 +134,38 @@ export function VoiceCheckStep({
   const isMicBusy = isListening || isStarting || isChecking;
   const levelRatio = isListening ? Math.max(0.08, Math.min(1, (audioLevelDb + 55) / 45)) : 0;
 
-  const progressWords = Math.max(heardWordCount, furthestWordIndex);
-  const detectedWordCount = Math.max(0, Math.min(totalWords, progressWords));
+  const visibleAyahProgress = ayahProgressList.filter(
+    (item) => Math.max(item.heardWords, item.furthestWord) > 0
+  );
+  const hasDetectedWords = visibleAyahProgress.length > 0;
+  const latestAyahProgress =
+    visibleAyahProgress.length > 0
+      ? visibleAyahProgress[visibleAyahProgress.length - 1]
+      : undefined;
+  const latestDetectedCount = latestAyahProgress
+    ? Math.min(
+        latestAyahProgress.totalWords,
+        Math.max(latestAyahProgress.heardWords, latestAyahProgress.furthestWord)
+      )
+    : 0;
 
   const getTrackerStatusText = () => {
     if (isStarting) return 'Preparing microphone & offline AI...';
     if (isChecking) return 'Evaluating your recitation...';
-    if (!isListening) return 'Tap Start Reciting and recite from memory';
-    if (positionState === 'locked') {
-      return `Tracking · ${Math.min(progressWords, totalWords)} / ${totalWords} words recognized`;
+    if (!isListening) return 'Tap Start Reciting — recite 1 or more ayahs, then tap Done';
+    if (
+      latestAyahProgress &&
+      latestAyahProgress.ayahNumber === surahTotalVerses &&
+      latestDetectedCount >= latestAyahProgress.totalWords
+    ) {
+      return 'End of surah reached — tap Done Reciting — Verify Letters';
+    }
+    if (positionState === 'locked' && latestAyahProgress) {
+      if (visibleAyahProgress.length === 1) {
+        return `Tracking Ayah ${latestAyahProgress.ayahNumber} · ${latestDetectedCount} / ${latestAyahProgress.totalWords} words · keep going or tap Done`;
+      }
+      const trackingNum = activeTrackingAyah ?? latestAyahProgress.ayahNumber;
+      return `Tracking Ayah ${trackingNum} · ${visibleAyahProgress.length} ayahs detected · keep going or tap Done`;
     }
     if (positionState === 'ambiguous') return 'Matching verse opening...';
     if (positionState === 'lost') return 'Listening — please repeat clearly from the start';
@@ -161,10 +197,14 @@ export function VoiceCheckStep({
         ]}>
         <View style={styles.veiledHeader}>
           <Text style={[styles.surahTitle, { color: theme.text, fontFamily: Fonts.serif }]}>
-            Surah {surahName} · Ayah {ayahNumber}
+            {ayahNumber < surahTotalVerses
+              ? `Surah ${surahName} · From Ayah ${ayahNumber}`
+              : `Surah ${surahName} · Ayah ${ayahNumber}`}
           </Text>
           <Text style={[styles.surahMeta, { color: theme.textMuted, fontFamily: Fonts.sans }]}>
-            Surah {surahNumber} · {totalWords} words
+            {ayahNumber < surahTotalVerses
+              ? `Surah ${surahNumber} · Up to Ayah ${surahTotalVerses}`
+              : `Surah ${surahNumber} · ${totalWords} words`}
           </Text>
         </View>
 
@@ -367,11 +407,17 @@ export function VoiceCheckStep({
         <View style={styles.quizAyahSection}>
           <View style={styles.quizAyahHeader}>
             <Text style={[styles.quizAyahLabel, { color: theme.textMuted, fontFamily: Fonts.sans }]}>
-              Ayah {ayahNumber}
+              {!hasDetectedWords
+                ? `Ayah ${ayahNumber}`
+                : visibleAyahProgress.length === 1
+                  ? `Ayah ${visibleAyahProgress[0]!.ayahNumber}`
+                  : `Ayahs ${visibleAyahProgress[0]!.ayahNumber}–${visibleAyahProgress[visibleAyahProgress.length - 1]!.ayahNumber}`}
             </Text>
-            {detectedWordCount > 0 && (
+            {hasDetectedWords && (
               <Text style={[styles.quizAyahProgress, { color: theme.primary, fontFamily: Fonts.sans }]}>
-                {detectedWordCount} / {totalWords} words
+                {visibleAyahProgress.length === 1
+                  ? `${latestDetectedCount} / ${visibleAyahProgress[0]!.totalWords} words`
+                  : `${visibleAyahProgress.length} ayahs recited`}
               </Text>
             )}
           </View>
@@ -381,27 +427,68 @@ export function VoiceCheckStep({
               styles.quizAyahBox,
               {
                 backgroundColor: theme.surfaceTinted,
-                borderColor: detectedWordCount > 0 ? theme.primary : theme.border,
+                borderColor: hasDetectedWords ? theme.primary : theme.border,
               },
             ]}>
-            {detectedWordCount > 0 && (
-              <View style={styles.wordRectsWrap}>
-                {Array.from({ length: detectedWordCount }, (_, idx) => {
-                  const isLatest = idx === detectedWordCount - 1;
-                  const baseLen = wordBaseLengths?.[idx] ?? 4;
-                  const rectWidth = Math.min(86, Math.max(36, 20 + baseLen * 10));
+            {hasDetectedWords && (
+              <View style={styles.ayahProgressRows}>
+                {visibleAyahProgress.map((item, rowIdx) => {
+                  const isLastRow = rowIdx === visibleAyahProgress.length - 1;
+                  const detectedInRow = Math.min(
+                    item.totalWords,
+                    Math.max(item.heardWords, item.furthestWord)
+                  );
+                  const rowLengths =
+                    ayahWordBaseLengths?.[item.ayahNumber] ??
+                    (item.ayahNumber === ayahNumber ? wordBaseLengths : undefined);
+                  const isRowComplete = detectedInRow >= item.totalWords;
+
                   return (
                     <View
-                      key={idx}
+                      key={item.ayahNumber}
                       style={[
-                        styles.wordRect,
-                        {
-                          width: rectWidth,
-                          backgroundColor: isLatest ? theme.primary : theme.primarySoft,
-                          borderColor: theme.primary,
+                        styles.ayahProgressRow,
+                        rowIdx > 0 && {
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: theme.borderStrong,
+                          paddingTop: 10,
                         },
-                      ]}
-                    />
+                      ]}>
+                      {visibleAyahProgress.length > 1 && (
+                        <Text
+                          style={[
+                            styles.ayahProgressRowLabel,
+                            { color: theme.textMuted, fontFamily: Fonts.sans },
+                          ]}>
+                          Ayah {item.ayahNumber}
+                        </Text>
+                      )}
+                      <View style={styles.wordRectsWrap}>
+                        {Array.from({ length: detectedInRow }, (_, wordIdx) => {
+                          const isLatest = isLastRow && wordIdx === detectedInRow - 1;
+                          const baseLen = rowLengths?.[wordIdx] ?? 4;
+                          const rectWidth = Math.min(86, Math.max(36, 20 + baseLen * 10));
+                          return (
+                            <View
+                              key={wordIdx}
+                              style={[
+                                styles.wordRect,
+                                {
+                                  width: rectWidth,
+                                  backgroundColor: isLatest ? theme.primary : theme.primarySoft,
+                                  borderColor: theme.primary,
+                                },
+                              ]}
+                            />
+                          );
+                        })}
+                        {isRowComplete && (
+                          <Text style={[styles.ayahDoneGlyph, { color: theme.primary }]}>
+                            {`﴿${toArabicIndicNumber(item.ayahNumber)}﴾`}
+                          </Text>
+                        )}
+                      </View>
+                    </View>
                   );
                 })}
               </View>
@@ -452,13 +539,11 @@ export function VoiceCheckStep({
             { backgroundColor: theme.errorSoft, borderColor: theme.error },
           ]}>
           <Text style={[styles.retryTitle, { color: theme.error, fontFamily: Fonts.sans }]}>
-            {lastResult.reason === 'mistakes'
-              ? 'Tilawa caught a recitation mismatch — the ayah stays hidden.'
-              : `Only ${lastResult.heardWords} of ${lastResult.totalWords} words were captured clearly.`}
+            {`Only ${lastResult.heardWords} of ${lastResult.totalWords} words were captured in Ayah ${ayahNumber}.`}
           </Text>
           <Text style={[styles.retryBody, { color: theme.text, fontFamily: Fonts.sans }]}>
-            Take a breath, recite Ayah {ayahNumber} clearly from the beginning, and tap Done when
-            finished.
+            Take a breath, recite at least Ayah {ayahNumber} clearly from the beginning, then tap
+            Done Reciting — Verify Letters.
           </Text>
         </View>
       )}
@@ -555,17 +640,17 @@ export function VoiceCheckStep({
               ) : (
                 <Ionicons name="checkmark-circle-outline" size={20} color={theme.primaryText} />
               )}
-              <Text
-                style={[
-                  styles.primaryActionText,
-                  { color: theme.primaryText, fontFamily: Fonts.sans },
-                ]}>
-                {isStarting
-                  ? 'Starting Mic...'
-                  : isChecking
-                    ? 'Verifying...'
-                    : 'Done — Verify My Recitation'}
-              </Text>
+                <Text
+                  style={[
+                    styles.primaryActionText,
+                    { color: theme.primaryText, fontFamily: Fonts.sans },
+                  ]}>
+                  {isStarting
+                    ? 'Starting Mic...'
+                    : isChecking
+                      ? 'Verifying...'
+                      : 'Done Reciting — Verify Letters'}
+                </Text>
             </Pressable>
 
             <Pressable
@@ -730,6 +815,16 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
     justifyContent: 'center',
   },
+  ayahProgressRows: {
+    gap: 10,
+  },
+  ayahProgressRow: {
+    gap: 6,
+  },
+  ayahProgressRowLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
   wordRectsWrap: {
     flexDirection: 'row-reverse',
     flexWrap: 'wrap',
@@ -740,6 +835,11 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 7,
     borderWidth: 1.5,
+  },
+  ayahDoneGlyph: {
+    fontSize: 16,
+    fontWeight: '700',
+    marginLeft: 2,
   },
   cueSection: {
     gap: 8,

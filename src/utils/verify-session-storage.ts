@@ -2,6 +2,13 @@ import type { VerifiedAyahRecord } from '@/components/verify/ayah-complete-card'
 
 const VERIFY_SESSION_STORAGE_KEY = 'perfect_ayah_verify_session_v1';
 
+export type PendingBatchAyah = {
+  surah: number;
+  ayah: number;
+  voiceVerified: boolean;
+  voiceMistakeCount: number;
+};
+
 export type StoredVerifySession = {
   records: VerifiedAyahRecord[];
   seenRandomKeys: string[];
@@ -10,6 +17,7 @@ export type StoredVerifySession = {
     ayah: number;
     voiceVerified: boolean;
   };
+  pendingBatchAyahs?: PendingBatchAyah[];
 };
 
 export function loadVerifySession(): StoredVerifySession | null {
@@ -43,6 +51,17 @@ export function loadVerifySession(): StoredVerifySession | null {
           'boolean'
           ? (candidate.activeVoiceVerified as StoredVerifySession['activeVoiceVerified'])
           : undefined,
+      pendingBatchAyahs: Array.isArray(candidate.pendingBatchAyahs)
+        ? candidate.pendingBatchAyahs.filter(
+            (item): item is PendingBatchAyah =>
+              Boolean(item) &&
+              typeof item === 'object' &&
+              typeof (item as Record<string, unknown>).surah === 'number' &&
+              typeof (item as Record<string, unknown>).ayah === 'number' &&
+              typeof (item as Record<string, unknown>).voiceVerified === 'boolean' &&
+              typeof (item as Record<string, unknown>).voiceMistakeCount === 'number'
+          )
+        : undefined,
     };
   } catch {
     return null;

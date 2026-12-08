@@ -21,9 +21,13 @@ type LetterQuizStepProps = {
   ayahText: string;
   questions: AyahLetterQuestion[];
   voiceVerified: boolean;
+  voiceMistakeCount?: number;
+  batchIndex?: number;
+  batchTotal?: number;
   autoAdvance?: boolean;
   arabicFontScale?: ArabicFontScale;
   onCompleteAyah: (logs: AyahLetterLogEntry[]) => void;
+  onFinishEarly?: () => void;
 };
 
 export function LetterQuizStep({
@@ -32,9 +36,13 @@ export function LetterQuizStep({
   ayahText,
   questions,
   voiceVerified,
+  voiceMistakeCount = 0,
+  batchIndex = 0,
+  batchTotal = 1,
   autoAdvance = true,
   arabicFontScale = 'standard',
   onCompleteAyah,
+  onFinishEarly,
 }: LetterQuizStepProps) {
   const theme = useTheme();
   const width = useResponsiveWidth();
@@ -175,14 +183,21 @@ export function LetterQuizStep({
           </Text>
         </View>
 
-        {voiceVerified && (
+        {voiceVerified ? (
           <View style={[styles.voiceOkBadge, { backgroundColor: theme.successSoft }]}>
             <Ionicons name="checkmark-circle" size={14} color={theme.success} />
             <Text style={[styles.voiceOkText, { color: theme.success, fontFamily: Fonts.sans }]}>
               Voice Verified
             </Text>
           </View>
-        )}
+        ) : voiceMistakeCount > 0 ? (
+          <View style={[styles.voiceOkBadge, { backgroundColor: theme.accentSoft }]}>
+            <Ionicons name="alert-circle-outline" size={14} color={theme.accent} />
+            <Text style={[styles.voiceOkText, { color: theme.accent, fontFamily: Fonts.sans }]}>
+              Voice mismatch noted
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       <View
@@ -196,7 +211,9 @@ export function LetterQuizStep({
           </Text>
           <View style={[styles.progressPill, { backgroundColor: theme.accentSoft }]}>
             <Text style={[styles.progressPillText, { color: theme.accent, fontFamily: Fonts.sans }]}>
-              Letter {questionIndex + 1} of {questions.length}
+              {batchTotal > 1
+                ? `Ayah ${batchIndex + 1}/${batchTotal} · Letter ${questionIndex + 1}/${questions.length}`
+                : `Letter ${questionIndex + 1} of ${questions.length}`}
             </Text>
           </View>
         </View>
@@ -331,10 +348,29 @@ export function LetterQuizStep({
                 styles.nextBtnText,
                 { color: theme.primaryText, fontFamily: Fonts.sans },
               ]}>
-              {questionIndex + 1 < questions.length ? 'Next →' : 'Complete Ayah →'}
+              {questionIndex + 1 < questions.length
+                ? 'Next →'
+                : batchIndex + 1 < batchTotal
+                  ? 'Next Ayah →'
+                  : 'Complete Ayah →'}
             </Text>
           </Pressable>
         </View>
+      )}
+
+      {onFinishEarly && batchTotal > 1 && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onFinishEarly}
+          style={({ pressed }) => [styles.finishEarlyLink, pressed && styles.pressed]}>
+          <Text
+            style={[
+              styles.finishEarlyText,
+              { color: theme.textMuted, fontFamily: Fonts.sans },
+            ]}>
+            Finish &amp; View Summary
+          </Text>
+        </Pressable>
       )}
     </View>
   );
@@ -474,6 +510,15 @@ const styles = StyleSheet.create({
   nextBtnText: {
     fontSize: 14,
     fontWeight: '700',
+  },
+  finishEarlyLink: {
+    alignSelf: 'center',
+    paddingVertical: 6,
+  },
+  finishEarlyText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    textDecorationLine: 'underline',
   },
   pressed: {
     opacity: 0.8,

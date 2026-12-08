@@ -15,6 +15,7 @@ export type VerifiedAyahRecord = {
   ayahNumber: number;
   ayahText: string;
   voiceVerified: boolean;
+  voiceMistakeCount?: number;
   logs: AyahLetterLogEntry[];
 };
 
@@ -134,7 +135,11 @@ export function AyahCompleteCard({
         <Text style={[styles.scoreLine, { color: theme.textSecondary, fontFamily: Fonts.sans }]}>
           {totalLetters > 0
             ? `Letter check: ${correctLetters} / ${totalLetters} accurate${
-                record.voiceVerified ? ' · Voice recitation passed' : ''
+                record.voiceVerified
+                  ? ' · Voice recitation passed'
+                  : record.voiceMistakeCount && record.voiceMistakeCount > 0
+                    ? ' · Voice mismatch noted'
+                    : ''
               }`
             : 'Voice recitation verified — no ambiguous letter pairs in this short ayah.'}
         </Text>

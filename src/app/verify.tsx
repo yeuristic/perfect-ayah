@@ -45,6 +45,7 @@ import {
   clearVerifySession,
   loadVerifySession,
   saveVerifySession,
+  type PendingBatchAyah,
 } from '@/utils/verify-session-storage';
 
 type VerifyStage = 'setup' | 'loading-ayah' | 'voice-check' | 'letter-quiz' | 'ayah-complete' | 'summary';
@@ -97,17 +98,62 @@ export type PreviousAyahCue = {
 type ActiveAyahContext = {
   surahNumber: number;
   surahName: string;
+  surahTotalVerses: number;
   ayahNumber: number;
   ayahText: string;
   totalWords: number;
   wordBaseLengths: number[];
+  ayahWordCounts: Record<number, number>;
+  ayahWordBaseLengths: Record<number, number[]>;
   previousAyahs: PreviousAyahCue[];
   questions: AyahLetterQuestion[];
   voiceVerified: boolean;
+  voiceMistakeCount: number;
 };
 
 function computeWordBaseLengths(words: UthmaniAyah['words']): number[] {
   return words.map((w) => w.text.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '').length);
+}
+
+function buildAyahContext(
+  surahNum: number,
+  ayahNum: number,
+  ayahs: UthmaniAyah[],
+  voiceVerified = false,
+  voiceMistakeCount = 0
+): ActiveAyahContext {
+  const target = ayahs[ayahNum - 1];
+  if (!target) {
+    throw new Error(`Ayah ${ayahNum} was not found in Surah ${surahNum}.`);
+  }
+
+  const surahName = getSurahByNumber(surahNum)?.name ?? `Surah ${surahNum}`;
+  const previousAyahs = buildPreviousAyahCues(surahNum, ayahNum, ayahs);
+  const questions = generateAyahQuestions(surahNum, surahName, ayahNum, target.rawText);
+
+  const ayahWordCounts: Record<number, number> = {};
+  const ayahWordBaseLengths: Record<number, number[]> = {};
+  for (let i = ayahNum - 1; i < ayahs.length; i++) {
+    const item = ayahs[i]!;
+    ayahWordCounts[item.ayah] = item.words.length;
+    ayahWordBaseLengths[item.ayah] = computeWordBaseLengths(item.words);
+  }
+
+  return {
+    surahNumber: surahNum,
+    surahName,
+    surahTotalVerses: ayahs.length,
+    ayahNumber: ayahNum,
+    ayahText: target.rawText,
+    totalWords: target.words.length,
+    wordBaseLengths: ayahWordBaseLengths[ayahNum] ?? computeWordBaseLengths(target.words),
+    ayahWordCounts,
+    ayahWordBaseLengths,
+    previousAyahs,
+    questions,
+    voiceVerified,
+    voiceMistakeCount,
+  };
 }
 
 function buildPreviousAyahCues(
@@ -148,6 +194,8 @@ export default function VerifyScreen() {
 
   const [stage, setStage] = useState<VerifyStage>('setup');
   const [activeAyah, setActiveAyah] = useState<ActiveAyahContext | null>(null);
+  const [quizQueue, setQuizQueue] = useState<ActiveAyahContext[]>([]);
+  const [quizQueueIndex, setQuizQueueIndex] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [records, setRecords] = useState<VerifiedAyahRecord[]>([]);
   const [isHydratedFromUrl, setIsHydratedFromUrl] = useState(false);
@@ -155,6 +203,14 @@ export default function VerifyScreen() {
   const seenRandomKeysRef = useRef<Set<string>>(new Set());
   const hydratedFromUrlRef = useRef(false);
   const lastSyncedUrlKeyRef = useRef<string | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const activeTier: TilawaModelTier = settings.tilawaTier === 'full' ? 'full' : 'lite';
 
@@ -250,40 +306,62 @@ export default function VerifyScreen() {
       options?: {
         targetStage?: 'voice-check' | 'letter-quiz' | 'ayah-complete';
         voiceVerified?: boolean;
+        voiceMistakeCount?: number;
+        batchItems?: PendingBatchAyah[];
       }
     ) => {
       stopRecitation();
       setStage('loading-ayah');
       setLoadError(null);
+      setQuizQueue([]);
+      setQuizQueueIndex(0);
       tilawa.clearResult();
 
       try {
         const ayahs: UthmaniAyah[] = await loadSurahAyahs(surahNum);
-        const target = ayahs[ayahNum - 1];
-        if (!target) {
-          throw new Error(`Ayah ${ayahNum} was not found in Surah ${surahNum}.`);
-        }
-
-        const surahName = getSurahByNumber(surahNum)?.name ?? `Surah ${surahNum}`;
-        const previousAyahs = buildPreviousAyahCues(surahNum, ayahNum, ayahs);
-        const questions = generateAyahQuestions(surahNum, surahName, ayahNum, target.rawText);
+        const context = buildAyahContext(
+          surahNum,
+          ayahNum,
+          ayahs,
+          options?.voiceVerified ?? false,
+          options?.voiceMistakeCount ?? 0
+        );
 
         let resolvedStage: VerifyStage = options?.targetStage ?? 'voice-check';
-        if (resolvedStage === 'letter-quiz' && questions.length === 0) {
+        if (resolvedStage === 'letter-quiz' && context.questions.length === 0) {
           resolvedStage = 'voice-check';
         }
 
-        setActiveAyah({
-          surahNumber: surahNum,
-          surahName,
-          ayahNumber: ayahNum,
-          ayahText: target.rawText,
-          totalWords: target.words.length,
-          wordBaseLengths: computeWordBaseLengths(target.words),
-          previousAyahs,
-          questions,
-          voiceVerified: options?.voiceVerified ?? false,
-        });
+        if (resolvedStage === 'letter-quiz' && options?.batchItems && options.batchItems.length > 0) {
+          const restoredQueue = options.batchItems
+            .filter((item) => item.surah === surahNum && item.ayah >= 1 && item.ayah <= ayahs.length)
+            .map((item) =>
+              buildAyahContext(
+                item.surah,
+                item.ayah,
+                ayahs,
+                item.voiceVerified,
+                item.voiceMistakeCount
+              )
+            )
+            .filter((ctx) => ctx.questions.length > 0);
+
+          const matchedIndex = restoredQueue.findIndex((ctx) => ctx.ayahNumber === ayahNum);
+          if (matchedIndex >= 0) {
+            setQuizQueue(restoredQueue);
+            setQuizQueueIndex(matchedIndex);
+            setActiveAyah(restoredQueue[matchedIndex]!);
+            setStage('letter-quiz');
+            return;
+          }
+        }
+
+        if (resolvedStage === 'letter-quiz') {
+          setQuizQueue([context]);
+          setQuizQueueIndex(0);
+        }
+
+        setActiveAyah(context);
         setStage(resolvedStage);
       } catch (err) {
         setLoadError(err instanceof Error ? err.message : 'Unable to load Quran text.');
@@ -301,6 +379,8 @@ export default function VerifyScreen() {
       stopRecitation();
       setStage('loading-ayah');
       setLoadError(null);
+      setQuizQueue([]);
+      setQuizQueueIndex(0);
       tilawa.clearResult();
 
       try {
@@ -342,27 +422,7 @@ export default function VerifyScreen() {
         seenRandomKeysRef.current.add(`${chosen.surah}:${chosen.ayah}`);
 
         const ayahs = loadedMap.get(chosen.surah)!;
-        const target = ayahs[chosen.ayah - 1]!;
-        const surahName = getSurahByNumber(chosen.surah)?.name ?? `Surah ${chosen.surah}`;
-        const previousAyahs = buildPreviousAyahCues(chosen.surah, chosen.ayah, ayahs);
-        const questions = generateAyahQuestions(
-          chosen.surah,
-          surahName,
-          chosen.ayah,
-          target.rawText
-        );
-
-        setActiveAyah({
-          surahNumber: chosen.surah,
-          surahName,
-          ayahNumber: chosen.ayah,
-          ayahText: target.rawText,
-          totalWords: target.words.length,
-          wordBaseLengths: computeWordBaseLengths(target.words),
-          previousAyahs,
-          questions,
-          voiceVerified: false,
-        });
+        setActiveAyah(buildAyahContext(chosen.surah, chosen.ayah, ayahs, false, 0));
         setStage('voice-check');
       } catch (err) {
         setLoadError(err instanceof Error ? err.message : 'Unable to prepare random ayah.');
@@ -427,15 +487,22 @@ export default function VerifyScreen() {
             });
           }
         } else if (urlStep === 'quiz') {
-          const voiceVerified = Boolean(
-            stored?.activeVoiceVerified &&
-              stored.activeVoiceVerified.surah === urlSurah &&
-              stored.activeVoiceVerified.ayah === urlAyah &&
-              stored.activeVoiceVerified.voiceVerified
+          const matchedBatchItem = stored?.pendingBatchAyahs?.find(
+            (item) => item.surah === urlSurah && item.ayah === urlAyah
           );
+          const voiceVerified =
+            matchedBatchItem?.voiceVerified ??
+            Boolean(
+              stored?.activeVoiceVerified &&
+                stored.activeVoiceVerified.surah === urlSurah &&
+                stored.activeVoiceVerified.ayah === urlAyah &&
+                stored.activeVoiceVerified.voiceVerified
+            );
           void prepareSpecificAyah(urlSurah, urlAyah, {
             targetStage: 'letter-quiz',
             voiceVerified,
+            voiceMistakeCount: matchedBatchItem?.voiceMistakeCount ?? 0,
+            batchItems: stored?.pendingBatchAyahs,
           });
         } else {
           void prepareSpecificAyah(urlSurah, urlAyah, {
@@ -521,6 +588,16 @@ export default function VerifyScreen() {
       return;
     }
 
+    const pendingBatchAyahs: PendingBatchAyah[] | undefined =
+      stage === 'letter-quiz' && quizQueue.length > 0
+        ? quizQueue.slice(quizQueueIndex).map((item) => ({
+            surah: item.surahNumber,
+            ayah: item.ayahNumber,
+            voiceVerified: item.voiceVerified,
+            voiceMistakeCount: item.voiceMistakeCount,
+          }))
+        : undefined;
+
     saveVerifySession({
       records,
       seenRandomKeys: Array.from(seenRandomKeysRef.current),
@@ -531,37 +608,87 @@ export default function VerifyScreen() {
             voiceVerified: activeAyah.voiceVerified,
           }
         : undefined,
+      pendingBatchAyahs,
     });
-  }, [activeAyah, isHydratedFromUrl, records, stage]);
+  }, [activeAyah, isHydratedFromUrl, quizQueue, quizQueueIndex, records, stage]);
 
-  // Transition automatically when tilawa.lastResult passes (either auto-complete or manual stop)
+  // Transition into batch Letter Verification when user finishes reciting
   useEffect(() => {
     if (stage !== 'voice-check' || !activeAyah || !tilawa.lastResult) return;
     if (!tilawa.lastResult.passed) return;
 
-    const updatedAyah: ActiveAyahContext = { ...activeAyah, voiceVerified: true };
-    setActiveAyah(updatedAyah);
+    const result = tilawa.lastResult;
+    const surahNumber = activeAyah.surahNumber;
+    tilawa.clearResult();
 
-    if (updatedAyah.questions.length > 0) {
-      setStage('letter-quiz');
-    } else {
-      const record: VerifiedAyahRecord = {
-        surahNumber: updatedAyah.surahNumber,
-        surahName: updatedAyah.surahName,
-        ayahNumber: updatedAyah.ayahNumber,
-        ayahText: updatedAyah.ayahText,
-        voiceVerified: true,
-        logs: [],
-      };
-      setRecords((prev) => [...prev, record]);
-      setStage('ayah-complete');
-    }
-  }, [activeAyah, stage, tilawa.lastResult]);
+    void (async () => {
+      try {
+        const ayahs = await loadSurahAyahs(surahNumber);
+        if (!isMountedRef.current) return;
+
+        const nextQueue: ActiveAyahContext[] = [];
+        const autoCompletedRecords: VerifiedAyahRecord[] = [];
+        let lastContext: ActiveAyahContext | null = null;
+
+        for (const item of result.recitedAyahs) {
+          seenRandomKeysRef.current.add(`${surahNumber}:${item.ayahNumber}`);
+          const ctx = buildAyahContext(
+            surahNumber,
+            item.ayahNumber,
+            ayahs,
+            item.voicePassed,
+            item.mistakeCount
+          );
+          lastContext = ctx;
+
+          if (ctx.questions.length > 0) {
+            nextQueue.push(ctx);
+          } else {
+            autoCompletedRecords.push({
+              surahNumber: ctx.surahNumber,
+              surahName: ctx.surahName,
+              ayahNumber: ctx.ayahNumber,
+              ayahText: ctx.ayahText,
+              voiceVerified: ctx.voiceVerified,
+              voiceMistakeCount: ctx.voiceMistakeCount,
+              logs: [],
+            });
+          }
+        }
+
+        if (autoCompletedRecords.length > 0) {
+          setRecords((prev) => [...prev, ...autoCompletedRecords]);
+        }
+
+        if (nextQueue.length > 0) {
+          setQuizQueue(nextQueue);
+          setQuizQueueIndex(0);
+          setActiveAyah(nextQueue[0]!);
+          setStage('letter-quiz');
+        } else if (result.recitedAyahs.length === 1 && lastContext) {
+          setQuizQueue([]);
+          setQuizQueueIndex(0);
+          setActiveAyah(lastContext);
+          setStage('ayah-complete');
+        } else {
+          setQuizQueue([]);
+          setQuizQueueIndex(0);
+          setStage('summary');
+        }
+      } catch (err) {
+        if (!isMountedRef.current) return;
+        setLoadError(err instanceof Error ? err.message : 'Unable to load Quran text.');
+        setStage('setup');
+      }
+    })();
+  }, [activeAyah, stage, tilawa]);
 
   const handleSkipToLetterQuiz = () => {
     if (!activeAyah) return;
     stopRecitation();
     if (activeAyah.questions.length > 0) {
+      setQuizQueue([activeAyah]);
+      setQuizQueueIndex(0);
       setStage('letter-quiz');
     } else {
       const record: VerifiedAyahRecord = {
@@ -570,8 +697,11 @@ export default function VerifyScreen() {
         ayahNumber: activeAyah.ayahNumber,
         ayahText: activeAyah.ayahText,
         voiceVerified: false,
+        voiceMistakeCount: 0,
         logs: [],
       };
+      setQuizQueue([]);
+      setQuizQueueIndex(0);
       setRecords((prev) => [...prev, record]);
       setStage('ayah-complete');
     }
@@ -585,10 +715,22 @@ export default function VerifyScreen() {
       ayahNumber: activeAyah.ayahNumber,
       ayahText: activeAyah.ayahText,
       voiceVerified: activeAyah.voiceVerified,
+      voiceMistakeCount: activeAyah.voiceMistakeCount,
       logs,
     };
     setRecords((prev) => [...prev, record]);
-    setStage('ayah-complete');
+
+    if (quizQueueIndex + 1 < quizQueue.length) {
+      const nextIdx = quizQueueIndex + 1;
+      setQuizQueueIndex(nextIdx);
+      setActiveAyah(quizQueue[nextIdx]!);
+      return;
+    }
+
+    const wasMultiAyahBatch = quizQueue.length > 1;
+    setQuizQueue([]);
+    setQuizQueueIndex(0);
+    setStage(wasMultiAyahBatch ? 'summary' : 'ayah-complete');
   };
 
   const handleContinueNextAyah = () => {
@@ -612,6 +754,8 @@ export default function VerifyScreen() {
       void tilawa.cancelListening();
       setPickerSurahNumber(null);
       setIsEditingMemorized(false);
+      setQuizQueue([]);
+      setQuizQueueIndex(0);
       setActiveAyah(null);
       setLoadError(null);
       setRecords([]);
@@ -655,9 +799,13 @@ export default function VerifyScreen() {
     stopRecitation();
     void tilawa.cancelListening();
     if (records.length > 0 && stage !== 'summary') {
+      setQuizQueue([]);
+      setQuizQueueIndex(0);
       setStage('summary');
     } else {
       seenRandomKeysRef.current.clear();
+      setQuizQueue([]);
+      setQuizQueueIndex(0);
       setRecords([]);
       setActiveAyah(null);
       setStage('setup');
@@ -669,6 +817,35 @@ export default function VerifyScreen() {
   const hasNextInSurah = Boolean(
     activeAyah && activeSurahMeta && activeAyah.ayahNumber < activeSurahMeta.verses
   );
+
+  const lastSummaryRecord = records.length > 0 ? records[records.length - 1] : undefined;
+  const lastSummarySurahMeta = lastSummaryRecord
+    ? getSurahByNumber(lastSummaryRecord.surahNumber)
+    : undefined;
+  const summaryContinueLabel =
+    mode === 'random'
+      ? 'Next Random Ayah →'
+      : lastSummaryRecord &&
+          lastSummarySurahMeta &&
+          lastSummaryRecord.ayahNumber < lastSummarySurahMeta.verses
+        ? `Continue from Ayah ${lastSummaryRecord.ayahNumber + 1} →`
+        : undefined;
+
+  const handleSummaryContinue =
+    mode === 'random'
+      ? () => {
+          void prepareRandomAyah();
+        }
+      : lastSummaryRecord &&
+          lastSummarySurahMeta &&
+          lastSummaryRecord.ayahNumber < lastSummarySurahMeta.verses
+        ? () => {
+            void prepareSpecificAyah(
+              lastSummaryRecord.surahNumber,
+              lastSummaryRecord.ayahNumber + 1
+            );
+          }
+        : undefined;
 
   return (
     <View
@@ -852,9 +1029,11 @@ export default function VerifyScreen() {
                   <VoiceCheckStep
                     surahNumber={activeAyah.surahNumber}
                     surahName={activeAyah.surahName}
+                    surahTotalVerses={activeAyah.surahTotalVerses}
                     ayahNumber={activeAyah.ayahNumber}
                     totalWords={activeAyah.totalWords}
                     wordBaseLengths={activeAyah.wordBaseLengths}
+                    ayahWordBaseLengths={activeAyah.ayahWordBaseLengths}
                     previousAyahs={activeAyah.previousAyahs}
                     verifiedAyahCount={records.length}
                     selectedQari={settings.defaultQari}
@@ -881,6 +1060,8 @@ export default function VerifyScreen() {
                     positionState={tilawa.positionState}
                     heardWordCount={tilawa.heardWordCount}
                     furthestWordIndex={tilawa.furthestWordIndex}
+                    ayahProgressList={tilawa.ayahProgressList}
+                    activeTrackingAyah={tilawa.activeTrackingAyah}
                     audioLevelDb={tilawa.audioLevelDb}
                     liveMistakeCount={tilawa.liveMistakeCount}
                     errorMessage={tilawa.errorMessage}
@@ -890,7 +1071,8 @@ export default function VerifyScreen() {
                       void tilawa.startListening(
                         activeAyah.surahNumber,
                         activeAyah.ayahNumber,
-                        activeAyah.totalWords,
+                        activeAyah.surahTotalVerses,
+                        activeAyah.ayahWordCounts,
                         settings.tilawaTier
                       );
                     }}
@@ -899,6 +1081,8 @@ export default function VerifyScreen() {
                     onSkipToLetterQuiz={handleSkipToLetterQuiz}
                     onFinishSession={() => {
                       stopRecitation();
+                      setQuizQueue([]);
+                      setQuizQueueIndex(0);
                       setStage('summary');
                     }}
                   />
@@ -912,9 +1096,21 @@ export default function VerifyScreen() {
                     ayahText={activeAyah.ayahText}
                     questions={activeAyah.questions}
                     voiceVerified={activeAyah.voiceVerified}
+                    voiceMistakeCount={activeAyah.voiceMistakeCount}
+                    batchIndex={quizQueueIndex}
+                    batchTotal={quizQueue.length || 1}
                     autoAdvance={settings.autoAdvanceLetterQuiz}
                     arabicFontScale={settings.arabicFontScale}
                     onCompleteAyah={handleCompleteLetterQuiz}
+                    onFinishEarly={
+                      quizQueue.length > 1
+                        ? () => {
+                            setQuizQueue([]);
+                            setQuizQueueIndex(0);
+                            setStage('summary');
+                          }
+                        : undefined
+                    }
                   />
                 )}
 
@@ -934,8 +1130,12 @@ export default function VerifyScreen() {
                 <SessionSummary
                   records={records}
                   arabicFontScale={settings.arabicFontScale}
+                  continueLabel={summaryContinueLabel}
+                  onContinue={handleSummaryContinue}
                   onStartNewSession={() => {
                     seenRandomKeysRef.current.clear();
+                    setQuizQueue([]);
+                    setQuizQueueIndex(0);
                     setRecords([]);
                     setActiveAyah(null);
                     setStage('setup');

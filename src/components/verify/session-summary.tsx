@@ -13,6 +13,8 @@ import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-setti
 type SessionSummaryProps = {
   records: VerifiedAyahRecord[];
   arabicFontScale?: ArabicFontScale;
+  continueLabel?: string;
+  onContinue?: () => void;
   onStartNewSession: () => void;
   onGoHome: () => void;
 };
@@ -20,6 +22,8 @@ type SessionSummaryProps = {
 export function SessionSummary({
   records,
   arabicFontScale = 'standard',
+  continueLabel,
+  onContinue,
   onStartNewSession,
   onGoHome,
 }: SessionSummaryProps) {
@@ -81,21 +85,53 @@ export function SessionSummary({
         </View>
 
         <View style={styles.actionsRow}>
-          <Pressable
-            onPress={onStartNewSession}
-            style={({ pressed }) => [
-              styles.primaryBtn,
-              { backgroundColor: theme.primary },
-              pressed && styles.pressed,
-            ]}>
-            <Text
-              style={[
-                styles.primaryBtnText,
-                { color: theme.primaryText, fontFamily: Fonts.sans },
+          {continueLabel && onContinue ? (
+            <>
+              <Pressable
+                onPress={onContinue}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  { backgroundColor: theme.primary },
+                  pressed && styles.pressed,
+                ]}>
+                <Text
+                  style={[
+                    styles.primaryBtnText,
+                    { color: theme.primaryText, fontFamily: Fonts.sans },
+                  ]}>
+                  {continueLabel}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={onStartNewSession}
+                style={({ pressed }) => [
+                  styles.secondaryBtn,
+                  { borderColor: theme.borderStrong, backgroundColor: theme.surfaceTinted },
+                  pressed && styles.pressed,
+                ]}>
+                <Text style={[styles.secondaryBtnText, { color: theme.text, fontFamily: Fonts.sans }]}>
+                  New Verification Session
+                </Text>
+              </Pressable>
+            </>
+          ) : (
+            <Pressable
+              onPress={onStartNewSession}
+              style={({ pressed }) => [
+                styles.primaryBtn,
+                { backgroundColor: theme.primary },
+                pressed && styles.pressed,
               ]}>
-              New Verification Session
-            </Text>
-          </Pressable>
+              <Text
+                style={[
+                  styles.primaryBtnText,
+                  { color: theme.primaryText, fontFamily: Fonts.sans },
+                ]}>
+                New Verification Session
+              </Text>
+            </Pressable>
+          )}
 
           <Pressable
             onPress={onGoHome}
@@ -128,23 +164,40 @@ export function SessionSummary({
                 <Text style={[styles.reviewRef, { color: theme.primary, fontFamily: Fonts.sans }]}>
                   {rec.surahName} · Ayah {rec.ayahNumber}
                 </Text>
-                <View
-                  style={[
-                    styles.reviewBadge,
-                    {
-                      backgroundColor: missedCount === 0 ? theme.successSoft : theme.errorSoft,
-                    },
-                  ]}>
-                  <Text
+                <View style={styles.reviewBadgesRow}>
+                  {Boolean(rec.voiceMistakeCount && rec.voiceMistakeCount > 0) && (
+                    <View
+                      style={[
+                        styles.reviewBadge,
+                        { backgroundColor: theme.accentSoft },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.reviewBadgeText,
+                          { color: theme.accent, fontFamily: Fonts.sans },
+                        ]}>
+                        Voice mismatch
+                      </Text>
+                    </View>
+                  )}
+                  <View
                     style={[
-                      styles.reviewBadgeText,
+                      styles.reviewBadge,
                       {
-                        color: missedCount === 0 ? theme.success : theme.error,
-                        fontFamily: Fonts.sans,
+                        backgroundColor: missedCount === 0 ? theme.successSoft : theme.errorSoft,
                       },
                     ]}>
-                    {missedCount === 0 ? 'Perfect' : `${missedCount} to review`}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.reviewBadgeText,
+                        {
+                          color: missedCount === 0 ? theme.success : theme.error,
+                          fontFamily: Fonts.sans,
+                        },
+                      ]}>
+                      {missedCount === 0 ? 'Perfect' : `${missedCount} to review`}
+                    </Text>
+                  </View>
                 </View>
               </View>
 
@@ -263,9 +316,16 @@ const styles = StyleSheet.create({
   },
   reviewHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  reviewBadgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
   },
   reviewRef: {
     fontSize: 14,
