@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -24,6 +25,7 @@ function RootNavigator() {
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     UthmanicHafs: require('@/assets/fonts/uthmanic_hafs_ver12.otf'),
+    ...Ionicons.font,
   });
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'perfect-ayah-cache-v3';
+const CACHE_NAME = 'perfect-ayah-cache-v4';
 const PRECACHE_URLS = [
   '/manifest.json',
   '/favicon.png',
@@ -39,11 +39,12 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (/\.(onnx|wasm|bin)(\?|$)/i.test(url.pathname)) return;
 
-  // Cache-first for Quran text files, recitation metadata, and Uthmani font assets
+  // Cache-first for Quran text files, recitation metadata, fonts, and bundled assets
   if (
     url.pathname.startsWith('/quran-text/') ||
     url.pathname.startsWith('/recitations/') ||
-    url.pathname.startsWith('/fonts/')
+    url.pathname.startsWith('/fonts/') ||
+    url.pathname.startsWith('/assets/')
   ) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
