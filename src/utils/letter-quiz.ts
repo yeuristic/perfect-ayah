@@ -76,6 +76,99 @@ function extractPrimaryVowelHarakah(harakatSequence: string): string {
   return '';
 }
 
+export type MaskedTextSegment = {
+  text: string;
+  isBlank: boolean;
+};
+
+function resolveConfusedLetterOptions(baseChar: string, harakatSequence: string): string[] | null {
+  const correctAnswerSegment = baseChar + harakatSequence;
+  const normalizedBaseChar = normalizeChar(baseChar);
+  const primaryHarakah = extractPrimaryVowelHarakah(harakatSequence);
+
+  let appliedRule = false;
+  const optionsSet = new Set<string>([correctAnswerSegment]);
+
+  for (const rule of HARAKAH_DEPENDENT_SIMILAR_GROUPS) {
+    if (rule.letters.includes(normalizedBaseChar)) {
+      const matchesHarakah =
+        rule.harakat.length === 0 ||
+        (primaryHarakah !== '' && rule.harakat.includes(primaryHarakah)) ||
+        (primaryHarakah === '' && rule.harakat.includes('ۡ'));
+
+      if (matchesHarakah) {
+        for (const optChar of rule.letters) {
+          if (optChar !== normalizedBaseChar) {
+            optionsSet.add(optChar + harakatSequence);
+          }
+        }
+        appliedRule = true;
+        break;
+      }
+    }
+  }
+
+  if (!appliedRule && GENERAL_SIMILAR_LETTERS_MAP.has(normalizedBaseChar)) {
+    const similarGroup = GENERAL_SIMILAR_LETTERS_MAP.get(normalizedBaseChar)!;
+    for (const optChar of similarGroup) {
+      if (normalizeChar(optChar) !== normalizedBaseChar) {
+        optionsSet.add(optChar + harakatSequence);
+      }
+    }
+    appliedRule = true;
+  }
+
+  if (!appliedRule) return null;
+  const finalOptions = Array.from(optionsSet);
+  return finalOptions.length >= 2 ? finalOptions : null;
+}
+
+export function maskWordConfusedLetters(wordText: string): MaskedTextSegment[] {
+  if (!wordText) return [];
+
+  const segments: MaskedTextSegment[] = [];
+  let plainBuffer = '';
+
+  const flushPlain = () => {
+    if (plainBuffer.length > 0) {
+      segments.push({ text: plainBuffer, isBlank: false });
+      plainBuffer = '';
+    }
+  };
+
+  for (let i = 0; i < wordText.length; i++) {
+    const baseChar = wordText[i];
+
+    if (isHarakah(baseChar) || baseChar === ' ') {
+      plainBuffer += baseChar;
+      continue;
+    }
+
+    let harakatSequence = '';
+    let numHarakatConsumed = 0;
+    let tempIdx = i + 1;
+
+    while (tempIdx < wordText.length && isHarakah(wordText[tempIdx])) {
+      harakatSequence += wordText[tempIdx];
+      numHarakatConsumed++;
+      tempIdx++;
+    }
+
+    const candidateOptions = resolveConfusedLetterOptions(baseChar, harakatSequence);
+    if (candidateOptions) {
+      flushPlain();
+      segments.push({ text: '_', isBlank: true });
+    } else {
+      plainBuffer += baseChar + harakatSequence;
+    }
+
+    i += numHarakatConsumed;
+  }
+
+  flushPlain();
+  return segments;
+}
+
 export function generateAyahQuestions(
   surahNumber: number,
   surahName: string,
@@ -102,58 +195,21 @@ export function generateAyahQuestions(
       tempIdx++;
     }
 
-    const correctAnswerSegment = baseChar + harakatSequence;
-    const normalizedBaseChar = normalizeChar(baseChar);
-    const primaryHarakah = extractPrimaryVowelHarakah(harakatSequence);
-
-    let appliedRule = false;
-    const optionsSet = new Set<string>([correctAnswerSegment]);
-
-    for (const rule of HARAKAH_DEPENDENT_SIMILAR_GROUPS) {
-      if (rule.letters.includes(normalizedBaseChar)) {
-        const matchesHarakah =
-          rule.harakat.length === 0 ||
-          (primaryHarakah !== '' && rule.harakat.includes(primaryHarakah)) ||
-          (primaryHarakah === '' && rule.harakat.includes('ۡ'));
-
-        if (matchesHarakah) {
-          for (const optChar of rule.letters) {
-            if (optChar !== normalizedBaseChar) {
-              optionsSet.add(optChar + harakatSequence);
-            }
-          }
-          appliedRule = true;
-          break;
-        }
-      }
-    }
-
-    if (!appliedRule && GENERAL_SIMILAR_LETTERS_MAP.has(normalizedBaseChar)) {
-      const similarGroup = GENERAL_SIMILAR_LETTERS_MAP.get(normalizedBaseChar)!;
-      for (const optChar of similarGroup) {
-        if (normalizeChar(optChar) !== normalizedBaseChar) {
-          optionsSet.add(optChar + harakatSequence);
-        }
-      }
-      appliedRule = true;
-    }
-
-    if (appliedRule) {
-      const finalOptions = Array.from(optionsSet);
-      if (finalOptions.length >= 2) {
-        finalOptions.sort(() => Math.random() - 0.5);
-        questions.push({
-          id: `${surahNumber}-${ayahNumber}-${i}`,
-          surahNumber,
-          surahName,
-          ayahNumber,
-          charIndexInAyah: i,
-          fullAyahText: ayahText,
-          questionChar: correctAnswerSegment,
-          options: finalOptions.slice(0, 4),
-          correctAnswer: correctAnswerSegment,
-        });
-      }
+    const finalOptions = resolveConfusedLetterOptions(baseChar, harakatSequence);
+    if (finalOptions) {
+      const correctAnswerSegment = baseChar + harakatSequence;
+      const shuffledOptions = [...finalOptions].sort(() => Math.random() - 0.5);
+      questions.push({
+        id: `${surahNumber}-${ayahNumber}-${i}`,
+        surahNumber,
+        surahName,
+        ayahNumber,
+        charIndexInAyah: i,
+        fullAyahText: ayahText,
+        questionChar: correctAnswerSegment,
+        options: shuffledOptions.slice(0, 4),
+        correctAnswer: correctAnswerSegment,
+      });
     }
 
     i += numHarakatConsumed;

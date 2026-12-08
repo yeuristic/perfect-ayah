@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Fonts, Radii, Spacing } from '@/constants/theme';
@@ -15,6 +15,7 @@ import type {
 import type { RecitationPlaybackStatus } from '@/services/recitation/types';
 import type { LoadProgress, TrackerState } from '@/services/tilawa/types';
 import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-settings';
+import type { MaskedTextSegment } from '@/utils/letter-quiz';
 
 export type PreviousAyahItem = {
   ayahNumber: number;
@@ -29,6 +30,7 @@ type VoiceCheckStepProps = {
   totalWords: number;
   wordBaseLengths?: number[];
   ayahWordBaseLengths?: Record<number, number[]>;
+  ayahMaskedWords?: Record<number, MaskedTextSegment[][]>;
   previousAyahs: PreviousAyahItem[];
   verifiedAyahCount: number;
   selectedQari: QariId;
@@ -80,6 +82,7 @@ export function VoiceCheckStep({
   totalWords,
   wordBaseLengths,
   ayahWordBaseLengths,
+  ayahMaskedWords,
   previousAyahs,
   verifiedAyahCount,
   selectedQari,
@@ -124,6 +127,9 @@ export function VoiceCheckStep({
   const fontMultiplier = getArabicFontMultiplier(arabicFontScale);
   const cueFontSize = Math.round(22 * fontMultiplier);
   const cueLineHeight = Math.round(42 * fontMultiplier);
+  const liveArabicFontSize = Math.round(24 * fontMultiplier);
+  const liveArabicLineHeight = Math.round(46 * fontMultiplier);
+  const ayahMarkFontSize = Math.round(20 * fontMultiplier);
   const activeQari = getQariById(selectedQari);
   const isAudioLoading = audioStatus === 'loading';
   const isAudioPlaying = audioStatus === 'playing';
@@ -442,6 +448,7 @@ export function VoiceCheckStep({
                     ayahWordBaseLengths?.[item.ayahNumber] ??
                     (item.ayahNumber === ayahNumber ? wordBaseLengths : undefined);
                   const isRowComplete = detectedInRow >= item.totalWords;
+                  const rowMaskedWords = ayahMaskedWords?.[item.ayahNumber];
 
                   return (
                     <View
@@ -463,31 +470,90 @@ export function VoiceCheckStep({
                           Ayah {item.ayahNumber}
                         </Text>
                       )}
-                      <View style={styles.wordRectsWrap}>
-                        {Array.from({ length: detectedInRow }, (_, wordIdx) => {
-                          const isLatest = isLastRow && wordIdx === detectedInRow - 1;
-                          const baseLen = rowLengths?.[wordIdx] ?? 4;
-                          const rectWidth = Math.min(86, Math.max(36, 20 + baseLen * 10));
-                          return (
-                            <View
-                              key={wordIdx}
+                      {rowMaskedWords ? (
+                        <Text
+                          style={[
+                            styles.liveArabic,
+                            {
+                              color: theme.text,
+                              fontFamily: Fonts.uthmani,
+                              fontSize: liveArabicFontSize,
+                              lineHeight: liveArabicLineHeight,
+                            },
+                          ]}>
+                          {rowMaskedWords.slice(0, detectedInRow).map((wordSegments, wIdx) => {
+                            const isLatestWord =
+                              isLastRow && !isRowComplete && wIdx === detectedInRow - 1;
+                            return (
+                              <Fragment key={wIdx}>
+                                {wIdx > 0 && ' '}
+                                {wordSegments.map((seg, segIdx) =>
+                                  seg.isBlank ? (
+                                    <Text
+                                      key={`${wIdx}-${segIdx}`}
+                                      style={{ color: theme.textMuted }}>
+                                      {seg.text}
+                                    </Text>
+                                  ) : (
+                                    <Text
+                                      key={`${wIdx}-${segIdx}`}
+                                      style={isLatestWord ? { color: theme.primary } : undefined}>
+                                      {seg.text}
+                                    </Text>
+                                  )
+                                )}
+                              </Fragment>
+                            );
+                          })}
+                          {isRowComplete && (
+                            <Text
                               style={[
-                                styles.wordRect,
+                                styles.ayahDoneGlyph,
                                 {
-                                  width: rectWidth,
-                                  backgroundColor: isLatest ? theme.primary : theme.primarySoft,
-                                  borderColor: theme.primary,
+                                  color: theme.primary,
+                                  fontFamily: Fonts.uthmani,
+                                  fontSize: ayahMarkFontSize,
                                 },
-                              ]}
-                            />
-                          );
-                        })}
-                        {isRowComplete && (
-                          <Text style={[styles.ayahDoneGlyph, { color: theme.primary }]}>
-                            {`﴿${toArabicIndicNumber(item.ayahNumber)}﴾`}
-                          </Text>
-                        )}
-                      </View>
+                              ]}>
+                              {` ﴿${toArabicIndicNumber(item.ayahNumber)}﴾`}
+                            </Text>
+                          )}
+                        </Text>
+                      ) : (
+                        <View style={styles.wordRectsWrap}>
+                          {Array.from({ length: detectedInRow }, (_, wordIdx) => {
+                            const isLatest = isLastRow && wordIdx === detectedInRow - 1;
+                            const baseLen = rowLengths?.[wordIdx] ?? 4;
+                            const rectWidth = Math.min(86, Math.max(36, 20 + baseLen * 10));
+                            return (
+                              <View
+                                key={wordIdx}
+                                style={[
+                                  styles.wordRect,
+                                  {
+                                    width: rectWidth,
+                                    backgroundColor: isLatest ? theme.primary : theme.primarySoft,
+                                    borderColor: theme.primary,
+                                  },
+                                ]}
+                              />
+                            );
+                          })}
+                          {isRowComplete && (
+                            <Text
+                              style={[
+                                styles.ayahDoneGlyph,
+                                {
+                                  color: theme.primary,
+                                  fontFamily: Fonts.uthmani,
+                                  fontSize: ayahMarkFontSize,
+                                },
+                              ]}>
+                              {`\u200F﴿${toArabicIndicNumber(item.ayahNumber)}﴾\u200F`}
+                            </Text>
+                          )}
+                        </View>
+                      )}
                     </View>
                   );
                 })}
@@ -825,6 +891,10 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
   },
+  liveArabic: {
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
   wordRectsWrap: {
     flexDirection: 'row-reverse',
     flexWrap: 'wrap',
@@ -837,8 +907,9 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   ayahDoneGlyph: {
-    fontSize: 16,
+    fontSize: 20,
     fontWeight: '700',
+    writingDirection: 'rtl',
     marginLeft: 2,
   },
   cueSection: {

@@ -16,7 +16,6 @@ type SessionSummaryProps = {
   continueLabel?: string;
   onContinue?: () => void;
   onStartNewSession: () => void;
-  onGoHome: () => void;
 };
 
 export function SessionSummary({
@@ -25,7 +24,6 @@ export function SessionSummary({
   continueLabel,
   onContinue,
   onStartNewSession,
-  onGoHome,
 }: SessionSummaryProps) {
   const theme = useTheme();
   const fontMultiplier = getArabicFontMultiplier(arabicFontScale);
@@ -132,18 +130,6 @@ export function SessionSummary({
               </Text>
             </Pressable>
           )}
-
-          <Pressable
-            onPress={onGoHome}
-            style={({ pressed }) => [
-              styles.secondaryBtn,
-              { borderColor: theme.borderStrong, backgroundColor: theme.surfaceTinted },
-              pressed && styles.pressed,
-            ]}>
-            <Text style={[styles.secondaryBtnText, { color: theme.text, fontFamily: Fonts.sans }]}>
-              Back to Home
-            </Text>
-          </Pressable>
         </View>
       </View>
 

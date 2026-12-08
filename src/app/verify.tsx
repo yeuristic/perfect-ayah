@@ -39,7 +39,12 @@ import { useTheme } from '@/hooks/use-theme';
 import { useTilawaAyahCheck } from '@/hooks/use-tilawa-ayah-check';
 import { tilawaEngine } from '@/services/tilawa/tilawaEngine';
 import type { TilawaModelTier } from '@/services/tilawa/types';
-import { generateAyahQuestions, type AyahLetterQuestion } from '@/utils/letter-quiz';
+import {
+  generateAyahQuestions,
+  maskWordConfusedLetters,
+  type AyahLetterQuestion,
+  type MaskedTextSegment,
+} from '@/utils/letter-quiz';
 import { loadSurahAyahs, type UthmaniAyah } from '@/utils/quran-text';
 import {
   clearVerifySession,
@@ -105,6 +110,7 @@ type ActiveAyahContext = {
   wordBaseLengths: number[];
   ayahWordCounts: Record<number, number>;
   ayahWordBaseLengths: Record<number, number[]>;
+  ayahMaskedWords: Record<number, MaskedTextSegment[][]>;
   previousAyahs: PreviousAyahCue[];
   questions: AyahLetterQuestion[];
   voiceVerified: boolean;
@@ -133,10 +139,12 @@ function buildAyahContext(
 
   const ayahWordCounts: Record<number, number> = {};
   const ayahWordBaseLengths: Record<number, number[]> = {};
+  const ayahMaskedWords: Record<number, MaskedTextSegment[][]> = {};
   for (let i = ayahNum - 1; i < ayahs.length; i++) {
     const item = ayahs[i]!;
     ayahWordCounts[item.ayah] = item.words.length;
     ayahWordBaseLengths[item.ayah] = computeWordBaseLengths(item.words);
+    ayahMaskedWords[item.ayah] = item.words.map((w) => maskWordConfusedLetters(w.text));
   }
 
   return {
@@ -149,6 +157,7 @@ function buildAyahContext(
     wordBaseLengths: ayahWordBaseLengths[ayahNum] ?? computeWordBaseLengths(target.words),
     ayahWordCounts,
     ayahWordBaseLengths,
+    ayahMaskedWords,
     previousAyahs,
     questions,
     voiceVerified,
@@ -1034,6 +1043,7 @@ export default function VerifyScreen() {
                     totalWords={activeAyah.totalWords}
                     wordBaseLengths={activeAyah.wordBaseLengths}
                     ayahWordBaseLengths={activeAyah.ayahWordBaseLengths}
+                    ayahMaskedWords={activeAyah.ayahMaskedWords}
                     previousAyahs={activeAyah.previousAyahs}
                     verifiedAyahCount={records.length}
                     selectedQari={settings.defaultQari}
@@ -1141,7 +1151,6 @@ export default function VerifyScreen() {
                     setStage('setup');
                     clearVerifySession();
                   }}
-                  onGoHome={() => router.replace('/')}
                 />
               )}
             </>
