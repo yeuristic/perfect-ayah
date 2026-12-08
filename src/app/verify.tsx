@@ -14,18 +14,16 @@ import { ModeSetup, type VerifyMode } from '@/components/verify/mode-setup';
 import { SessionSummary } from '@/components/verify/session-summary';
 import { VoiceCheckStep } from '@/components/verify/voice-check-step';
 import { Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
+import { useSettings } from '@/contexts/settings-context';
 import { getPreviousAyahNumbers } from '@/data/duplicate-ayahs';
-import { DEFAULT_QARI_ID, type QariId } from '@/data/reciters';
+import { type QariId } from '@/data/reciters';
 import { getSurahByNumber } from '@/data/surah-catalog';
 import { usePwaInstall } from '@/hooks/use-pwa-install';
 import { useRecitationPlayer } from '@/hooks/use-recitation-player';
 import { useTheme } from '@/hooks/use-theme';
 import { useTilawaAyahCheck } from '@/hooks/use-tilawa-ayah-check';
-import type { TilawaTier } from '@/services/tilawa/types';
 import { generateAyahQuestions, type AyahLetterQuestion } from '@/utils/letter-quiz';
-import { loadMemorizedSurahs, saveMemorizedSurahs } from '@/utils/memorized-storage';
 import { loadSurahAyahs, type UthmaniAyah } from '@/utils/quran-text';
-import { loadSelectedQari, saveSelectedQari } from '@/utils/reciter-storage';
 
 type VerifyStage = 'setup' | 'loading-ayah' | 'voice-check' | 'letter-quiz' | 'ayah-complete' | 'summary';
 
@@ -66,14 +64,12 @@ export default function VerifyScreen() {
   const tilawa = useTilawaAyahCheck();
   const recitationPlayer = useRecitationPlayer();
   const stopRecitation = recitationPlayer.stop;
+  const { settings, isLoaded, memorizedSurahs, updateSettings, saveMemorizedSurahsList } =
+    useSettings();
 
-  const [mode, setMode] = useState<VerifyMode>('specific');
+  const [mode, setMode] = useState<VerifyMode>(settings.defaultVerifyMode);
   const [selectedSurah, setSelectedSurah] = useState<number>(1);
   const [startAyah, setStartAyah] = useState<number>(1);
-  const [memorizedSurahs, setMemorizedSurahs] = useState<number[] | null>(null);
-  const [loadingStorage, setLoadingStorage] = useState(true);
-  const [tier, setTier] = useState<TilawaTier>('lite');
-  const [selectedQari, setSelectedQari] = useState<QariId>(DEFAULT_QARI_ID);
 
   const [stage, setStage] = useState<VerifyStage>('setup');
   const [activeAyah, setActiveAyah] = useState<ActiveAyahContext | null>(null);
@@ -81,27 +77,14 @@ export default function VerifyScreen() {
   const [records, setRecords] = useState<VerifiedAyahRecord[]>([]);
 
   const seenRandomKeysRef = useRef<Set<string>>(new Set());
+  const initializedModeRef = useRef(false);
 
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([loadMemorizedSurahs(), loadSelectedQari()])
-      .then(([saved, savedQari]) => {
-        if (!cancelled) {
-          setMemorizedSurahs(saved);
-          setSelectedQari(savedQari);
-          setLoadingStorage(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setMemorizedSurahs(null);
-          setLoadingStorage(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (isLoaded && !initializedModeRef.current) {
+      initializedModeRef.current = true;
+      setMode(settings.defaultVerifyMode);
+    }
+  }, [isLoaded, settings.defaultVerifyMode]);
 
   useEffect(() => {
     if (stage !== 'voice-check') {
@@ -112,11 +95,16 @@ export default function VerifyScreen() {
   const handleChangeQari = useCallback(
     (nextQari: QariId) => {
       stopRecitation();
-      setSelectedQari(nextQari);
-      void saveSelectedQari(nextQari);
+      void updateSettings({ defaultQari: nextQari });
     },
-    [stopRecitation]
+    [stopRecitation, updateSettings]
   );
+
+  const handleOpenSettings = useCallback(() => {
+    stopRecitation();
+    void tilawa.cancelListening();
+    router.push('/settings');
+  }, [router, stopRecitation, tilawa]);
 
   const prepareSpecificAyah = useCallback(
     async (surahNum: number, ayahNum: number) => {
@@ -363,10 +351,23 @@ export default function VerifyScreen() {
             Perfect Ayah
           </Text>
 
-          <View style={[styles.modePill, { backgroundColor: theme.primarySoft }]}>
-            <Text style={[styles.modePillText, { color: theme.primary, fontFamily: Fonts.sans }]}>
-              {mode === 'random' ? 'Random' : 'Surah'}
-            </Text>
+          <View style={styles.headerRight}>
+            <View style={[styles.modePill, { backgroundColor: theme.primarySoft }]}>
+              <Text style={[styles.modePillText, { color: theme.primary, fontFamily: Fonts.sans }]}>
+                {mode === 'random' ? 'Random' : 'Surah'}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open settings"
+              onPress={handleOpenSettings}
+              style={({ pressed }) => [
+                styles.settingsIconBtn,
+                { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
+                pressed && styles.pressed,
+              ]}>
+              <Ionicons name="settings-outline" size={18} color={theme.text} />
+            </Pressable>
           </View>
         </View>
       </View>
@@ -392,7 +393,7 @@ export default function VerifyScreen() {
           )}
 
           {stage === 'setup' &&
-            (loadingStorage ? (
+            (!isLoaded ? (
               <View style={styles.centerBox}>
                 <ActivityIndicator size="large" color={theme.primary} />
               </View>
@@ -405,14 +406,10 @@ export default function VerifyScreen() {
                 startAyah={startAyah}
                 onChangeStartAyah={setStartAyah}
                 memorizedSurahs={memorizedSurahs}
-                onSaveMemorizedSurahs={async (nums) => {
-                  await saveMemorizedSurahs(nums);
-                  setMemorizedSurahs(nums);
-                }}
-                tier={tier}
-                onChangeTier={setTier}
-                selectedQari={selectedQari}
-                onChangeQari={handleChangeQari}
+                onSaveMemorizedSurahs={saveMemorizedSurahsList}
+                tier={settings.tilawaTier}
+                selectedQari={settings.defaultQari}
+                onOpenSettings={handleOpenSettings}
                 canInstallPwa={canInstall}
                 onInstallPwa={() => void promptInstall()}
                 onStartSpecific={() => {
@@ -444,8 +441,10 @@ export default function VerifyScreen() {
               totalWords={activeAyah.totalWords}
               previousAyahs={activeAyah.previousAyahs}
               verifiedAyahCount={records.length}
-              selectedQari={selectedQari}
+              selectedQari={settings.defaultQari}
               onChangeQari={handleChangeQari}
+              showPreviousAyahCueByDefault={settings.showPreviousAyahCue}
+              arabicFontScale={settings.arabicFontScale}
               audioStatus={recitationPlayer.status}
               playingAyahNumber={recitationPlayer.activeAyahNumber}
               audioError={recitationPlayer.errorMessage}
@@ -454,7 +453,7 @@ export default function VerifyScreen() {
                 void recitationPlayer.playAyahs(
                   activeAyah.surahNumber,
                   activeAyah.previousAyahs.map((item) => item.ayahNumber),
-                  selectedQari
+                  settings.defaultQari
                 )
               }
               onStopPreviousAyahs={stopRecitation}
@@ -476,7 +475,7 @@ export default function VerifyScreen() {
                   activeAyah.surahNumber,
                   activeAyah.ayahNumber,
                   activeAyah.totalWords,
-                  tier
+                  settings.tilawaTier
                 );
               }}
               onStopAndEvaluate={() => void tilawa.stopAndEvaluate()}
@@ -497,6 +496,8 @@ export default function VerifyScreen() {
               ayahText={activeAyah.ayahText}
               questions={activeAyah.questions}
               voiceVerified={activeAyah.voiceVerified}
+              autoAdvance={settings.autoAdvanceLetterQuiz}
+              arabicFontScale={settings.arabicFontScale}
               onCompleteAyah={handleCompleteLetterQuiz}
             />
           )}
@@ -507,6 +508,7 @@ export default function VerifyScreen() {
               totalAyahsVerified={records.length}
               isRandomMode={mode === 'random'}
               hasNextInSurah={hasNextInSurah}
+              arabicFontScale={settings.arabicFontScale}
               onContinue={handleContinueNextAyah}
               onFinishSession={() => setStage('summary')}
             />
@@ -515,6 +517,7 @@ export default function VerifyScreen() {
           {stage === 'summary' && (
             <SessionSummary
               records={records}
+              arabicFontScale={settings.arabicFontScale}
               onStartNewSession={() => {
                 setRecords([]);
                 setActiveAyah(null);
@@ -562,6 +565,19 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 20,
     fontWeight: '600',
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  settingsIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modePill: {
     paddingHorizontal: 11,

@@ -5,12 +5,23 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { SettingsProvider } from '@/contexts/settings-context';
+import { useResolvedColorScheme } from '@/hooks/use-theme';
 
 SplashScreen.preventAutoHideAsync();
 
+function RootNavigator() {
+  const scheme = useResolvedColorScheme();
+
+  return (
+    <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <Stack screenOptions={{ headerShown: false }} />
+    </ThemeProvider>
+  );
+}
+
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
   const [fontsLoaded, fontError] = useFonts({
     UthmanicHafs: require('@/assets/fonts/uthmanic_hafs_ver12.otf'),
   });
@@ -23,10 +34,9 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <StatusBar style="auto" />
-        <Stack screenOptions={{ headerShown: false }} />
-      </ThemeProvider>
+      <SettingsProvider>
+        <RootNavigator />
+      </SettingsProvider>
     </SafeAreaProvider>
   );
 }

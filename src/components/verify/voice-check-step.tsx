@@ -9,6 +9,7 @@ import { useTheme } from '@/hooks/use-theme';
 import type { EngineStatus, ListenStatus, VoiceCheckResult } from '@/hooks/use-tilawa-ayah-check';
 import type { RecitationPlaybackStatus } from '@/services/recitation/types';
 import type { LoadProgress, TrackerState } from '@/services/tilawa/types';
+import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-settings';
 
 export type PreviousAyahItem = {
   ayahNumber: number;
@@ -24,6 +25,8 @@ type VoiceCheckStepProps = {
   verifiedAyahCount: number;
   selectedQari: QariId;
   onChangeQari: (qari: QariId) => void;
+  showPreviousAyahCueByDefault?: boolean;
+  arabicFontScale?: ArabicFontScale;
   audioStatus: RecitationPlaybackStatus;
   playingAyahNumber: number | null;
   audioError: string | null;
@@ -68,6 +71,8 @@ export function VoiceCheckStep({
   verifiedAyahCount,
   selectedQari,
   onChangeQari,
+  showPreviousAyahCueByDefault = true,
+  arabicFontScale = 'standard',
   audioStatus,
   playingAyahNumber,
   audioError,
@@ -94,11 +99,16 @@ export function VoiceCheckStep({
 }: VoiceCheckStepProps) {
   const theme = useTheme();
   const [showQariPicker, setShowQariPicker] = useState(false);
+  const [isCueRevealed, setIsCueRevealed] = useState(showPreviousAyahCueByDefault);
 
   useEffect(() => {
     setShowQariPicker(false);
-  }, [surahNumber, ayahNumber]);
+    setIsCueRevealed(showPreviousAyahCueByDefault);
+  }, [surahNumber, ayahNumber, showPreviousAyahCueByDefault]);
 
+  const fontMultiplier = getArabicFontMultiplier(arabicFontScale);
+  const cueFontSize = Math.round(22 * fontMultiplier);
+  const cueLineHeight = Math.round(42 * fontMultiplier);
   const activeQari = getQariById(selectedQari);
   const isAudioLoading = audioStatus === 'loading';
   const isAudioPlaying = audioStatus === 'playing';
@@ -172,8 +182,25 @@ export function VoiceCheckStep({
           </Text>
         </View>
 
-        {previousAyahs.length > 0 && (
-          <View style={styles.cueSection}>
+        {previousAyahs.length > 0 &&
+          (!isCueRevealed ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setIsCueRevealed(true)}
+              style={({ pressed }) => [
+                styles.revealCueBtn,
+                { backgroundColor: theme.surfaceTinted, borderColor: theme.borderStrong },
+                pressed && styles.pressed,
+              ]}>
+              <Ionicons name="eye-outline" size={16} color={theme.primary} />
+              <Text style={[styles.revealCueBtnText, { color: theme.primary, fontFamily: Fonts.sans }]}>
+                {previousAyahs.length === 2
+                  ? `Show Previous 2 Ayahs Cue (Ayahs ${previousAyahs[0].ayahNumber}–${previousAyahs[1].ayahNumber})`
+                  : `Show Previous Ayah Cue (Ayah ${previousAyahs[0].ayahNumber})`}
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={styles.cueSection}>
             <View style={styles.cueHeaderRow}>
               <View style={styles.cueHeaderTitleRow}>
                 <Ionicons name="book-outline" size={15} color={theme.primary} />
@@ -228,7 +255,12 @@ export function VoiceCheckStep({
                     <Text
                       style={[
                         styles.cueArabic,
-                        { color: theme.textSecondary, fontFamily: Fonts.uthmani },
+                        {
+                          color: theme.textSecondary,
+                          fontFamily: Fonts.uthmani,
+                          fontSize: cueFontSize,
+                          lineHeight: cueLineHeight,
+                        },
                         isItemPlaying && { color: theme.text },
                       ]}>
                       {item.text}
@@ -356,7 +388,7 @@ export function VoiceCheckStep({
               </Text>
             )}
           </View>
-        )}
+          ))}
       </View>
 
       {engineStatus === 'loading' && loadProgress ? (
@@ -677,6 +709,20 @@ const styles = StyleSheet.create({
   },
   cueSection: {
     gap: 10,
+  },
+  revealCueBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  revealCueBtnText: {
+    fontSize: 13.5,
+    fontWeight: '600',
   },
   cueHeaderRow: {
     flexDirection: 'row',

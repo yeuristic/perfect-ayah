@@ -8,19 +8,23 @@ import {
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { toArabicIndicNumber } from '@/data/surah-catalog';
 import { useTheme } from '@/hooks/use-theme';
+import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-settings';
 
 type SessionSummaryProps = {
   records: VerifiedAyahRecord[];
+  arabicFontScale?: ArabicFontScale;
   onStartNewSession: () => void;
   onGoHome: () => void;
 };
 
 export function SessionSummary({
   records,
+  arabicFontScale = 'standard',
   onStartNewSession,
   onGoHome,
 }: SessionSummaryProps) {
   const theme = useTheme();
+  const fontMultiplier = getArabicFontMultiplier(arabicFontScale);
 
   const totalAyahs = records.length;
   const totalLetters = records.reduce((sum, r) => sum + r.logs.length, 0);
@@ -147,7 +151,12 @@ export function SessionSummary({
               <Text
                 style={[
                   styles.reviewArabic,
-                  { color: theme.text, fontFamily: Fonts.uthmani },
+                  {
+                    color: theme.text,
+                    fontFamily: Fonts.uthmani,
+                    fontSize: Math.round(24 * fontMultiplier),
+                    lineHeight: Math.round(46 * fontMultiplier),
+                  },
                 ]}>
                 {renderReviewedAyahText(rec.ayahText, rec.logs, theme.primary, theme.error)}
                 <Text style={{ color: theme.primary, fontSize: 18 }}>

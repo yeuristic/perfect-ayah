@@ -6,6 +6,7 @@ import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { toArabicIndicNumber } from '@/data/surah-catalog';
 import { useResponsiveWidth } from '@/hooks/use-responsive-width';
 import { useTheme } from '@/hooks/use-theme';
+import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-settings';
 import type { AyahLetterQuestion } from '@/utils/letter-quiz';
 
 export type AyahLetterLogEntry = {
@@ -20,6 +21,8 @@ type LetterQuizStepProps = {
   ayahText: string;
   questions: AyahLetterQuestion[];
   voiceVerified: boolean;
+  autoAdvance?: boolean;
+  arabicFontScale?: ArabicFontScale;
   onCompleteAyah: (logs: AyahLetterLogEntry[]) => void;
 };
 
@@ -29,11 +32,14 @@ export function LetterQuizStep({
   ayahText,
   questions,
   voiceVerified,
+  autoAdvance = true,
+  arabicFontScale = 'standard',
   onCompleteAyah,
 }: LetterQuizStepProps) {
   const theme = useTheme();
   const width = useResponsiveWidth();
   const isCompact = width < 480;
+  const fontMultiplier = getArabicFontMultiplier(arabicFontScale);
 
   const [questionIndex, setQuestionIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
@@ -85,7 +91,7 @@ export function LetterQuizStep({
     setAnswerStatus(isCorrect ? 'correct' : 'incorrect');
     setLogs(nextLogs);
 
-    if (isCorrect) {
+    if (isCorrect && autoAdvance) {
       autoAdvanceTimerRef.current = setTimeout(() => {
         advanceWithLogs(nextLogs);
       }, 650);
@@ -206,8 +212,8 @@ export function LetterQuizStep({
               {
                 color: theme.text,
                 fontFamily: Fonts.uthmani,
-                fontSize: isCompact ? 26 : 30,
-                lineHeight: isCompact ? 50 : 58,
+                fontSize: Math.round((isCompact ? 26 : 30) * fontMultiplier),
+                lineHeight: Math.round((isCompact ? 50 : 58) * fontMultiplier),
               },
             ]}>
             {renderMushafSegments()}

@@ -7,6 +7,7 @@ import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { toArabicIndicNumber } from '@/data/surah-catalog';
 import { useResponsiveWidth } from '@/hooks/use-responsive-width';
 import { useTheme } from '@/hooks/use-theme';
+import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-settings';
 
 export type VerifiedAyahRecord = {
   surahNumber: number;
@@ -22,6 +23,7 @@ type AyahCompleteCardProps = {
   totalAyahsVerified: number;
   isRandomMode: boolean;
   hasNextInSurah: boolean;
+  arabicFontScale?: ArabicFontScale;
   onContinue: () => void;
   onFinishSession: () => void;
 };
@@ -71,12 +73,14 @@ export function AyahCompleteCard({
   totalAyahsVerified,
   isRandomMode,
   hasNextInSurah,
+  arabicFontScale = 'standard',
   onContinue,
   onFinishSession,
 }: AyahCompleteCardProps) {
   const theme = useTheme();
   const width = useResponsiveWidth();
   const isCompact = width < 480;
+  const fontMultiplier = getArabicFontMultiplier(arabicFontScale);
 
   const totalLetters = record.logs.length;
   const correctLetters = record.logs.filter((l) => l.isCorrect).length;
@@ -116,8 +120,8 @@ export function AyahCompleteCard({
               {
                 color: theme.text,
                 fontFamily: Fonts.uthmani,
-                fontSize: isCompact ? 24 : 28,
-                lineHeight: isCompact ? 48 : 56,
+                fontSize: Math.round((isCompact ? 24 : 28) * fontMultiplier),
+                lineHeight: Math.round((isCompact ? 48 : 56) * fontMultiplier),
               },
             ]}>
             {renderReviewedAyahText(record.ayahText, record.logs, theme.primary, theme.error)}
