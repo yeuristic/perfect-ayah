@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
 import { usePwaInstall } from '@/hooks/use-pwa-install';
@@ -19,6 +20,25 @@ export function Header({ onNavigate }: HeaderProps) {
   const { canInstall, promptInstall } = usePwaInstall();
   const width = useResponsiveWidth();
   const isWide = width >= 820;
+  const [showInstallModal, setShowInstallModal] = useState(false);
+
+  const handleOpenAppPress = () => {
+    if (!isWide && canInstall) {
+      setShowInstallModal(true);
+      return;
+    }
+    router.push('/verify');
+  };
+
+  const handleConfirmInstall = () => {
+    setShowInstallModal(false);
+    void promptInstall();
+  };
+
+  const handleOpenAppInstead = () => {
+    setShowInstallModal(false);
+    router.push('/verify');
+  };
 
   return (
     <View
@@ -107,7 +127,7 @@ export function Header({ onNavigate }: HeaderProps) {
             </View>
           )}
 
-          {canInstall && (
+          {isWide && canInstall && (
             <Pressable
               accessibilityRole="button"
               onPress={() => void promptInstall()}
@@ -136,7 +156,7 @@ export function Header({ onNavigate }: HeaderProps) {
 
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push('/verify')}
+            onPress={handleOpenAppPress}
             style={({ pressed }) => [
               styles.ctaButton,
               {
@@ -152,11 +172,98 @@ export function Header({ onNavigate }: HeaderProps) {
                   fontFamily: Fonts.sans,
                 },
               ]}>
-              {isWide ? 'Open App' : 'Verify Now'}
+              Open App
             </Text>
           </Pressable>
         </View>
       </View>
+
+      <Modal
+        visible={showInstallModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowInstallModal(false)}>
+        <View style={styles.modalOverlay}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close install dialog"
+            onPress={() => setShowInstallModal(false)}
+            style={styles.modalBackdrop}
+          />
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.borderStrong,
+              },
+            ]}>
+            <View style={styles.modalHeader}>
+              <View style={[styles.modalIconBadge, { backgroundColor: theme.primarySoft }]}>
+                <Ionicons name="download-outline" size={20} color={theme.primary} />
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close dialog"
+                onPress={() => setShowInstallModal(false)}
+                style={({ pressed }) => [styles.modalCloseBtn, pressed && styles.pressed]}>
+                <Ionicons name="close" size={20} color={theme.textMuted} />
+              </Pressable>
+            </View>
+
+            <Text style={[styles.modalTitle, { color: theme.text, fontFamily: Fonts.serif }]}>
+              Install Perfect Ayah?
+            </Text>
+            <Text
+              style={[
+                styles.modalDescription,
+                { color: theme.textSecondary, fontFamily: Fonts.sans },
+              ]}>
+              Add Perfect Ayah to your home screen for quicker access and a full-screen experience—or
+              continue directly in your browser.
+            </Text>
+
+            <View style={styles.modalActions}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={handleConfirmInstall}
+                style={({ pressed }) => [
+                  styles.modalPrimaryBtn,
+                  { backgroundColor: theme.primary },
+                  pressed && styles.pressed,
+                ]}>
+                <Text
+                  style={[
+                    styles.modalPrimaryBtnText,
+                    { color: theme.primaryText, fontFamily: Fonts.sans },
+                  ]}>
+                  Install App
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={handleOpenAppInstead}
+                style={({ pressed }) => [
+                  styles.modalSecondaryBtn,
+                  {
+                    backgroundColor: theme.surfaceTinted,
+                    borderColor: theme.borderStrong,
+                  },
+                  pressed && styles.pressed,
+                ]}>
+                <Text
+                  style={[
+                    styles.modalSecondaryBtnText,
+                    { color: theme.text, fontFamily: Fonts.sans },
+                  ]}>
+                  Open App
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -247,6 +354,77 @@ const styles = StyleSheet.create({
   },
   installPillText: {
     fontSize: 13,
+    fontWeight: '600',
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.three,
+  },
+  modalBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: Radii.xl,
+    borderWidth: 1,
+    padding: Spacing.four,
+    gap: Spacing.three,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalIconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseBtn: {
+    padding: 4,
+  },
+  modalTitle: {
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '600',
+  },
+  modalDescription: {
+    fontSize: 14.5,
+    lineHeight: 22,
+  },
+  modalActions: {
+    gap: 10,
+    marginTop: 4,
+  },
+  modalPrimaryBtn: {
+    borderRadius: Radii.pill,
+    paddingVertical: 13,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+  },
+  modalPrimaryBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  modalSecondaryBtn: {
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    paddingVertical: 13,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+  },
+  modalSecondaryBtnText: {
+    fontSize: 15,
     fontWeight: '600',
   },
   pressed: {

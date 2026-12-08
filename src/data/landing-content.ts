@@ -98,10 +98,10 @@ export const STORY_CHAPTER = {
 export const CONFUSED_LETTER_FAMILIES: ConfusedLetterFamily[] = [
   {
     id: 'dad-zha',
-    shortTab: 'ض · ظ',
-    badge: 'The Masjid al-Haram Moment',
+    shortTab: 'ض · ظ · ذ · ز',
+    badge: 'Emphatic & Soft D/Z Sounds',
     harakahScope: 'Shifts by Harakah',
-    title: 'Dad vs. Zha',
+    title: 'Dad, Zha, Dhal & Zay',
     letters: [
       {
         letter: 'ض',
@@ -111,7 +111,17 @@ export const CONFUSED_LETTER_FAMILIES: ConfusedLetterFamily[] = [
       {
         letter: 'ظ',
         name: 'Zha',
-        makhraj: 'Tip of the tongue resting lightly against the edges of the upper front teeth.',
+        makhraj: 'Heavy emphatic sound with the tip of the tongue resting lightly against the edges of the upper front teeth.',
+      },
+      {
+        letter: 'ذ',
+        name: 'Dhal',
+        makhraj: 'Soft, light sound with the tip of the tongue lightly touching the edges of the upper front teeth.',
+      },
+      {
+        letter: 'ز',
+        name: 'Zay',
+        makhraj: 'Sharp, voiced buzzing sound with the tip of the tongue behind the lower front teeth.',
       },
     ],
     summary:
@@ -122,7 +132,7 @@ export const CONFUSED_LETTER_FAMILIES: ConfusedLetterFamily[] = [
     arabicAfter: '',
     transliteration: 'Ghayril-maghdubi ‘alayhim wa la-d-dallin',
     meaningNote:
-      'Replacing ض (to go astray) with ظ (to remain or continue) alters the Arabic root completely in the closing verse of Al-Fatihah.',
+      'Replacing ض (to go astray) with ظ (to remain), ذ (to be humbled), or ز (to slip) alters the Arabic root completely in the closing verse of Al-Fatihah.',
   },
   {
     id: 'sibilants',
@@ -336,7 +346,7 @@ export const MINI_AUDIT_QUESTIONS: MiniAuditQuestion[] = [
   {
     id: 'fatihah-dad',
     surahRef: 'Al-Fatihah · 1:7',
-    familyLabel: 'ض · ظ',
+    familyLabel: 'ض · ظ · ذ · ز',
     ayahNumberArabic: '٧',
     prompt: 'Tap the missing letter + harakah that completes this daily prayer verse.',
     blankParts: {
@@ -353,9 +363,11 @@ export const MINI_AUDIT_QUESTIONS: MiniAuditQuestion[] = [
     choices: [
       { value: 'ظُ', isCorrect: false },
       { value: 'ضُ', isCorrect: true },
+      { value: 'ذُ', isCorrect: false },
+      { value: 'زُ', isCorrect: false },
     ],
     explanation:
-      'The word الْمَغْضُوبِ uses ضُ (Dad with Dammah) from the root غ-ض-ب. Swapping it for ظُ (Zha) changes the Arabic letter and distorts the verse.',
+      'The word الْمَغْضُوبِ uses ضُ (Dad with Dammah) from the root غ-ض-ب. On Dammah, non-Arabic ears often blur ضُ with ظُ, ذُ, or زُ—swapping the letter distorts the verse.',
     makhrajTip:
       'Press the side edge of your tongue against your upper back molars—not the tip against your front teeth.',
   },
@@ -428,7 +440,7 @@ export const UPCOMING_SURAH_PREVIEWS = [
 export const HOW_IT_WORKS_STEPS: HowItWorksStep[] = [
   {
     number: '01',
-    title: 'Choose Surahs You Already Pray',
+    title: 'Choose Surahs You Already Memorize',
     description:
       'Start directly with Al-Fatihah, Al-Ikhlas, Al-Falaq, An-Nas, and the short surahs you already recite in Salah.',
     highlight: 'No beginner alphabet drills',
@@ -468,6 +480,6 @@ export const MISSION_CONCLUSION: MissionConclusion = {
   paragraphs: [
     'For more than fourteen centuries, the Quran has been preserved letter by letter—not even a single letter altered—and Allah has promised to guard it until the end of time.',
     'Helping non-Arabic speaking Muslims (Ajam) verify the exact letters of the verses they carry in their hearts is more than a quiz—it is a humble service to a sacred mission. Even when Arabic is not our mother tongue, every ayah we recite in Salah deserves clarity, precision, and reverence.',
-    'Perfect Ayah is built so that the same letter-by-letter perfection preserved across fourteen centuries lives faithfully in our daily memorization—one ayah, one letter, one prayer at a time.',
+    'Perfect Ayah is built so that the same letter-by-letter perfection preserved across fourteen centuries lives faithfully in our daily memorization—so every verse we recite stays true to how it was revealed.',
   ],
 };
