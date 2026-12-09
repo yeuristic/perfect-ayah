@@ -119,7 +119,7 @@ type ActiveAyahContext = {
 };
 
 function computeWordBaseLengths(words: UthmaniAyah['words']): number[] {
-  return words.map((w) => w.text.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '').length);
+  return words.map((w) => w.text.replace(/[\u0640\u064B-\u065F\u0670\u06D6-\u06ED]/g, '').length);
 }
 
 function buildAyahContext(
@@ -411,37 +411,75 @@ export default function VerifyScreen() {
       tilawa.clearResult();
 
       try {
-        const candidates: Array<{ surah: number; ayah: number; hasQuiz: boolean }> = [];
-        const loadedMap = new Map<number, UthmaniAyah[]>();
+        const allPairs: Array<{ surah: number; ayah: number }> = [];
+        const unseenPairs: Array<{ surah: number; ayah: number }> = [];
 
         for (const surahNum of pool) {
-          const ayahs = await loadSurahAyahs(surahNum);
-          loadedMap.set(surahNum, ayahs);
-          const surahName = getSurahByNumber(surahNum)?.name ?? `Surah ${surahNum}`;
-          for (const a of ayahs) {
-            const key = `${surahNum}:${a.ayah}`;
-            if (seenRandomKeysRef.current.has(key)) continue;
-            const qs = generateAyahQuestions(surahNum, surahName, a.ayah, a.rawText);
-            candidates.push({ surah: surahNum, ayah: a.ayah, hasQuiz: qs.length > 0 });
-          }
-        }
-
-        let effectiveCandidates = candidates;
-        if (effectiveCandidates.length === 0) {
-          seenRandomKeysRef.current.clear();
-          for (const surahNum of pool) {
-            const ayahs = loadedMap.get(surahNum) ?? [];
-            const surahName = getSurahByNumber(surahNum)?.name ?? `Surah ${surahNum}`;
-            for (const a of ayahs) {
-              const qs = generateAyahQuestions(surahNum, surahName, a.ayah, a.rawText);
-              effectiveCandidates.push({ surah: surahNum, ayah: a.ayah, hasQuiz: qs.length > 0 });
+          const versesCount = getSurahByNumber(surahNum)?.verses ?? 0;
+          for (let ayahNum = 1; ayahNum <= versesCount; ayahNum++) {
+            const pair = { surah: surahNum, ayah: ayahNum };
+            allPairs.push(pair);
+            if (!seenRandomKeysRef.current.has(`${surahNum}:${ayahNum}`)) {
+              unseenPairs.push(pair);
             }
           }
         }
 
-        const withQuiz = effectiveCandidates.filter((c) => c.hasQuiz);
-        const pickPool = withQuiz.length > 0 ? withQuiz : effectiveCandidates;
-        const chosen = pickPool[Math.floor(Math.random() * pickPool.length)];
+        if (allPairs.length === 0) {
+          throw new Error('No ayahs found in the selected surahs.');
+        }
+
+        let candidates = unseenPairs;
+        if (candidates.length === 0) {
+          seenRandomKeysRef.current.clear();
+          candidates = allPairs;
+        }
+
+        // Fisher-Yates shuffle without loading every surah over the network
+        const shuffled = [...candidates];
+        for (let i = shuffled.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = shuffled[i]!;
+          shuffled[i] = shuffled[j]!;
+          shuffled[j] = tmp;
+        }
+
+        const loadedMap = new Map<number, UthmaniAyah[]>();
+        let chosen: { surah: number; ayah: number } | null = null;
+        let fallbackChosen: { surah: number; ayah: number } | null = null;
+
+        const maxSurahLoads = Math.min(pool.length, 5);
+        for (const candidate of shuffled) {
+          let ayahs = loadedMap.get(candidate.surah);
+          if (!ayahs) {
+            if (loadedMap.size >= maxSurahLoads && fallbackChosen) {
+              continue;
+            }
+            ayahs = await loadSurahAyahs(candidate.surah);
+            loadedMap.set(candidate.surah, ayahs);
+          }
+
+          const targetAyah = ayahs[candidate.ayah - 1];
+          if (!targetAyah) continue;
+
+          if (!fallbackChosen) {
+            fallbackChosen = candidate;
+          }
+
+          const surahName = getSurahByNumber(candidate.surah)?.name ?? `Surah ${candidate.surah}`;
+          const qs = generateAyahQuestions(
+            candidate.surah,
+            surahName,
+            candidate.ayah,
+            targetAyah.rawText
+          );
+          if (qs.length > 0) {
+            chosen = candidate;
+            break;
+          }
+        }
+
+        chosen = chosen ?? fallbackChosen;
         if (!chosen) {
           throw new Error('No ayahs found in the selected surahs.');
         }

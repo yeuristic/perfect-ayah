@@ -1,4 +1,11 @@
 import type { QariId } from '@/data/reciters';
+import {
+  fetchJsonFromQfProxy,
+  getQfProxyBaseUrls,
+  QF_CACHE_PREFIX,
+  readTimedCache,
+  writeTimedCache,
+} from '@/utils/qf-proxy';
 
 export type RecitationBundleId = 'juz-1-5' | 'juz-6-24' | 'juz-25-30';
 
@@ -14,8 +21,18 @@ export type AyahAudioItem = {
   url: string;
 };
 
+interface QfRecitationResponse {
+  surah: number;
+  qariId: string;
+  source?: string;
+  urls: string[];
+}
+
 const bundleCache = new Map<RecitationBundleId, RecitationBundleFile | null>();
 const pendingFetches = new Map<RecitationBundleId, Promise<RecitationBundleFile | null>>();
+
+const surahAudioCache = new Map<string, string[]>();
+const pendingSurahAudioFetches = new Map<string, Promise<string[] | null>>();
 
 export function getRecitationBundleId(surahNumber: number): RecitationBundleId {
   if (surahNumber <= 4) return 'juz-1-5';
@@ -60,12 +77,89 @@ export async function loadRecitationBundle(
   return fetchPromise;
 }
 
+function isValidUrlList(raw: unknown): raw is string[] {
+  return Array.isArray(raw) && raw.length > 0 && raw.every((item) => typeof item === 'string');
+}
+
+async function loadSurahRecitationFromProxy(
+  surahNumber: number,
+  qariId: QariId
+): Promise<string[] | null> {
+  const memKey = `${qariId}:${surahNumber}`;
+  const cached = surahAudioCache.get(memKey);
+  if (cached) return cached;
+
+  const existingPromise = pendingSurahAudioFetches.get(memKey);
+  if (existingPromise) return existingPromise;
+
+  const fetchPromise = (async (): Promise<string[] | null> => {
+    const storageKey = `${QF_CACHE_PREFIX}recitation:${qariId}:${surahNumber}`;
+    const cachedUrls = await readTimedCache<string[]>(storageKey);
+    if (isValidUrlList(cachedUrls)) {
+      surahAudioCache.set(memKey, cachedUrls);
+      return cachedUrls;
+    }
+
+    if (getQfProxyBaseUrls().length === 0) {
+      return null;
+    }
+
+    try {
+      const data = await fetchJsonFromQfProxy<QfRecitationResponse>(
+        `/api/quran/recitations/${qariId}/surah/${surahNumber}`
+      );
+      if (isValidUrlList(data?.urls)) {
+        await writeTimedCache(storageKey, data.urls);
+        surahAudioCache.set(memKey, data.urls);
+        return data.urls;
+      }
+      console.warn(
+        `Invalid QF proxy recitation payload for ${qariId} Surah ${surahNumber}; using static fallback.`
+      );
+      return null;
+    } catch (err) {
+      console.warn(
+        `QF proxy recitation fetch failed for ${qariId} Surah ${surahNumber}; using static fallback.`,
+        err
+      );
+      return null;
+    }
+  })().finally(() => {
+    pendingSurahAudioFetches.delete(memKey);
+  });
+
+  pendingSurahAudioFetches.set(memKey, fetchPromise);
+  return fetchPromise;
+}
+
+function buildItemsFromUrlList(
+  ayahNumbers: number[],
+  rawList: string[],
+  prefix = ''
+): AyahAudioItem[] | null {
+  const items: AyahAudioItem[] = [];
+  for (const ayahNumber of ayahNumbers) {
+    const raw = rawList[ayahNumber - 1];
+    if (!raw) return null;
+    const url =
+      raw.startsWith('http://') || raw.startsWith('https://') ? raw : `${prefix}${raw}`;
+    items.push({ ayahNumber, url });
+  }
+  return items;
+}
+
 export async function getAyahAudioUrls(
   surahNumber: number,
   ayahNumbers: number[],
   qariId: QariId
 ): Promise<AyahAudioItem[] | null> {
   if (ayahNumbers.length === 0) return [];
+
+  const proxyUrls = await loadSurahRecitationFromProxy(surahNumber, qariId);
+  if (proxyUrls) {
+    const items = buildItemsFromUrlList(ayahNumbers, proxyUrls);
+    if (items) return items;
+  }
 
   const bundleId = getRecitationBundleId(surahNumber);
   const bundle = await loadRecitationBundle(bundleId);
@@ -76,15 +170,5 @@ export async function getAyahAudioUrls(
   if (!Array.isArray(rawList)) return null;
 
   const prefix = bundle.baseUrls?.[qariId] ?? '';
-  const items: AyahAudioItem[] = [];
-
-  for (const ayahNumber of ayahNumbers) {
-    const raw = rawList[ayahNumber - 1];
-    if (!raw) return null;
-    const url =
-      raw.startsWith('http://') || raw.startsWith('https://') ? raw : `${prefix}${raw}`;
-    items.push({ ayahNumber, url });
-  }
-
-  return items;
+  return buildItemsFromUrlList(ayahNumbers, rawList, prefix);
 }

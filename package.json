@@ -45,6 +45,8 @@
     "sync:recitations": "node scripts/sync-qf-recitations.mjs",
     "web": "node scripts/build-tilawa-web.mjs && expo start --web",
     "build:web": "node scripts/build-tilawa-web.mjs && expo export -p web",
+    "worker:dev": "npm --prefix worker run dev",
+    "worker:deploy": "npm --prefix worker run deploy",
     "lint": "expo lint"
   },
   "private": true

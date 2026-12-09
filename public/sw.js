@@ -1,4 +1,4 @@
-const CACHE_NAME = 'perfect-ayah-cache-v4';
+const CACHE_NAME = 'perfect-ayah-cache-v5';
 const PRECACHE_URLS = [
   '/manifest.json',
   '/favicon.png',

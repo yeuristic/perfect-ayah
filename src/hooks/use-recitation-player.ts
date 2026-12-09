@@ -66,7 +66,7 @@ export function useRecitationPlayer() {
           setStatus('error');
           setActiveAyahNumber(null);
           setErrorMessage(
-            'Recitation audio is not synced yet. Run `npm run sync:recitations` with your Quran Foundation API keys.'
+            'Recitation audio is currently unavailable. Please check your connection and try again.'
           );
           return;
         }

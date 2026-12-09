@@ -1,0 +1,7 @@
+name = "perfect-ayah-qf-proxy"
+main = "src/index.mjs"
+compatibility_date = "2026-01-01"
+
+[vars]
+QF_ENV = "production"
+ALLOWED_ORIGINS = "https://perfect-ayah.web.app,https://perfect-ayah.firebaseapp.com"

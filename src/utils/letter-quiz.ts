@@ -10,7 +10,56 @@ export interface AyahLetterQuestion {
   correctAnswer: string;
 }
 
-const HARAKAT_CHARS = ['َ', 'ً', 'ُ', 'ٌ', 'ِ', 'ٍ', 'ْ', 'ۡ', 'ّ', 'ٰ', 'ۥ', 'ۦ', 'ۧ', 'ٗ', 'ٖ', 'ٞ'];
+const HARAKAT_CHARS = new Set([
+  'َ',
+  'ً',
+  'ُ',
+  'ٌ',
+  'ِ',
+  'ٍ',
+  'ْ',
+  'ۡ',
+  'ّ',
+  'ٰ',
+  'ٓ',
+  'ۥ',
+  'ۦ',
+  'ۧ',
+  'ٗ',
+  'ٖ',
+  'ٞ',
+  '۟',
+  '۠',
+  'ۢ',
+  'ۣ',
+  'ۜ',
+  'ۭ',
+]);
+
+const PRIMARY_VOWEL_CHARS = new Set([
+  'َ',
+  'ً',
+  'ُ',
+  'ٌ',
+  'ِ',
+  'ٍ',
+  'ْ',
+  'ۡ',
+  'ٗ',
+  'ٖ',
+  'ٞ',
+]);
+
+const STANDALONE_WAQF_ORNAMENTS = new Set([
+  'ۖ',
+  'ۗ',
+  'ۘ',
+  'ۙ',
+  'ۚ',
+  'ۛ',
+  '۞',
+  '۩',
+]);
 
 const SAME_HURUF_MAP = new Map<string, string>([
   ['أ', 'ء'],
@@ -64,13 +113,42 @@ for (const group of GENERAL_SIMILAR_LETTER_GROUPS) {
 
 function isHarakah(char: string | undefined): boolean {
   if (!char) return false;
-  return HARAKAT_CHARS.includes(char);
+  return HARAKAT_CHARS.has(char);
+}
+
+function isNonBaseClusterChar(char: string | undefined): boolean {
+  if (!char) return false;
+  return char === ' ' || char === '\u0640' || isHarakah(char) || STANDALONE_WAQF_ORNAMENTS.has(char);
+}
+
+/**
+ * Consumes trailing combining marks for a base Arabic letter, plus `ـٰ` (tatweel + dagger alif)
+ * when part of that letter's orthography (e.g. ٱلْعَـٰلَمِينَ), without swallowing `ـٔ` (independent hamza).
+ */
+function consumeHarakatCluster(text: string, startIdx: number): string {
+  let harakatSequence = '';
+  let idx = startIdx;
+
+  while (idx < text.length) {
+    const ch = text[idx]!;
+    if (isHarakah(ch)) {
+      harakatSequence += ch;
+      idx++;
+    } else if (ch === '\u0640' && text[idx + 1] === '\u0670') {
+      harakatSequence += '\u0640\u0670';
+      idx += 2;
+    } else {
+      break;
+    }
+  }
+
+  return harakatSequence;
 }
 
 function extractPrimaryVowelHarakah(harakatSequence: string): string {
   for (let i = 0; i < harakatSequence.length; i++) {
-    const ch = harakatSequence[i];
-    if (ch === 'ّ') continue; // Skip shaddah so ضَّ or صِّ resolves its actual vowel
+    const ch = harakatSequence[i]!;
+    if (!PRIMARY_VOWEL_CHARS.has(ch)) continue; // Skip shaddah, maddah, and non-vowel marks
     return normalizeHarakah(ch);
   }
   return '';
@@ -139,20 +217,13 @@ export function maskWordConfusedLetters(wordText: string): MaskedTextSegment[] {
   for (let i = 0; i < wordText.length; i++) {
     const baseChar = wordText[i];
 
-    if (isHarakah(baseChar) || baseChar === ' ') {
+    if (isNonBaseClusterChar(baseChar)) {
       plainBuffer += baseChar;
       continue;
     }
 
-    let harakatSequence = '';
-    let numHarakatConsumed = 0;
-    let tempIdx = i + 1;
-
-    while (tempIdx < wordText.length && isHarakah(wordText[tempIdx])) {
-      harakatSequence += wordText[tempIdx];
-      numHarakatConsumed++;
-      tempIdx++;
-    }
+    const harakatSequence = consumeHarakatCluster(wordText, i + 1);
+    const numHarakatConsumed = harakatSequence.length;
 
     const candidateOptions = resolveConfusedLetterOptions(baseChar, harakatSequence);
     if (candidateOptions) {
@@ -181,19 +252,12 @@ export function generateAyahQuestions(
   for (let i = 0; i < ayahText.length; i++) {
     const baseChar = ayahText[i];
 
-    if (isHarakah(baseChar) || baseChar === ' ') {
+    if (isNonBaseClusterChar(baseChar)) {
       continue;
     }
 
-    let harakatSequence = '';
-    let numHarakatConsumed = 0;
-    let tempIdx = i + 1;
-
-    while (tempIdx < ayahText.length && isHarakah(ayahText[tempIdx])) {
-      harakatSequence += ayahText[tempIdx];
-      numHarakatConsumed++;
-      tempIdx++;
-    }
+    const harakatSequence = consumeHarakatCluster(ayahText, i + 1);
+    const numHarakatConsumed = harakatSequence.length;
 
     const finalOptions = resolveConfusedLetterOptions(baseChar, harakatSequence);
     if (finalOptions) {

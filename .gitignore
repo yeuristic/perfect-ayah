@@ -34,6 +34,11 @@ yarn-error.*
 .env
 .env*.local
 
+# Cloudflare Worker local secrets, build cache, and dependencies
+worker/.dev.vars
+worker/.wrangler/
+worker/node_modules/
+
 # typescript
 *.tsbuildinfo
 

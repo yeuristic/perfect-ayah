@@ -1,3 +1,11 @@
+import {
+  fetchJsonFromQfProxy,
+  getQfProxyBaseUrls,
+  QF_CACHE_PREFIX,
+  readTimedCache,
+  writeTimedCache,
+} from '@/utils/qf-proxy';
+
 export interface UthmaniWord {
   surah: number;
   ayah: number;
@@ -14,9 +22,25 @@ export interface UthmaniAyah {
   words: UthmaniWord[];
 }
 
+export interface QfSurahVerseItem {
+  ayah: number;
+  textUthmani: string;
+}
+
+interface QfSurahResponse {
+  surah: number;
+  source?: string;
+  verses: Array<{
+    ayah: number;
+    verseKey?: string;
+    textUthmani: string;
+  }>;
+}
+
 /**
- * 5 ayahs in quran-text/*.txt join two Uthmani words into one token
+ * 5 ayahs in static fallback quran-text/*.txt join two Uthmani words into one token
  * compared to Tilawa's ref-v3 word inventory (6,231 of 6,236 ayahs match 1:1).
+ * Not needed for Quran Foundation API text, which already matches Tilawa's split.
  */
 const MERGED_TOKEN_SPLITS: Record<string, Record<string, [string, string]>> = {
   '15:7': { 'لَّوۡمَا': ['لَّوۡ', 'مَا'] },
@@ -26,7 +50,10 @@ const MERGED_TOKEN_SPLITS: Record<string, Record<string, [string, string]>> = {
   '41:47': { 'مَامِنَّا': ['مَا', 'مِنَّا'] },
 };
 
+const ARABIC_BASE_LETTER_RE = /[\u0621-\u063A\u0641-\u064A\u0671]/;
+
 const surahCache = new Map<number, UthmaniAyah[]>();
+const pendingSurahFetches = new Map<number, Promise<UthmaniAyah[]>>();
 
 export function wordKey(surah: number, ayah: number, word: number): string {
   return `${surah}:${ayah}:${word}`;
@@ -39,6 +66,46 @@ export function compareWordRef(
   if (a.surah !== b.surah) return a.surah - b.surah;
   if (a.ayah !== b.ayah) return a.ayah - b.ayah;
   return a.word - b.word;
+}
+
+function buildWords(surahNumber: number, ayahNumber: number, tokens: string[]): UthmaniWord[] {
+  return tokens.map((text, wIdx) => {
+    const wordNum = wIdx + 1;
+    return {
+      surah: surahNumber,
+      ayah: ayahNumber,
+      word: wordNum,
+      text,
+      key: wordKey(surahNumber, ayahNumber, wordNum),
+    };
+  });
+}
+
+/**
+ * Parses Quran Foundation `text_uthmani` verses into Tilawa-aligned `UthmaniAyah[]`.
+ * Standalone waqf/ornament tokens (e.g. ۖ, ۗ, ۚ, ۛ, ۜ, ۞, ۩) are preserved in `rawText`
+ * for Mushaf display, and excluded from `words[]` so word indices align 1:1 with Tilawa.
+ */
+export function parseQfSurahVerses(
+  surahNumber: number,
+  verses: QfSurahVerseItem[]
+): UthmaniAyah[] {
+  return verses
+    .slice()
+    .sort((a, b) => a.ayah - b.ayah)
+    .map((verse) => {
+      const rawText = verse.textUthmani.trim();
+      const wordTokens = rawText
+        .split(/\s+/)
+        .filter((token) => token.length > 0 && ARABIC_BASE_LETTER_RE.test(token));
+
+      return {
+        surah: surahNumber,
+        ayah: verse.ayah,
+        rawText,
+        words: buildWords(surahNumber, verse.ayah, wordTokens),
+      };
+    });
 }
 
 function parseSurahText(surahNumber: number, rawText: string): UthmaniAyah[] {
@@ -62,37 +129,89 @@ function parseSurahText(surahNumber: number, rawText: string): UthmaniAyah[] {
       }
     }
 
-    const words: UthmaniWord[] = normalizedTokens.map((text, wIdx) => {
-      const wordNum = wIdx + 1;
-      return {
-        surah: surahNumber,
-        ayah: ayahNumber,
-        word: wordNum,
-        text,
-        key: wordKey(surahNumber, ayahNumber, wordNum),
-      };
-    });
-
     return {
       surah: surahNumber,
       ayah: ayahNumber,
       rawText: line,
-      words,
+      words: buildWords(surahNumber, ayahNumber, normalizedTokens),
     };
   });
 }
 
-export async function loadSurahAyahs(surahNumber: number): Promise<UthmaniAyah[]> {
-  const cached = surahCache.get(surahNumber);
-  if (cached) return cached;
+function isValidQfVerseList(raw: unknown): raw is QfSurahVerseItem[] {
+  return (
+    Array.isArray(raw) &&
+    raw.length > 0 &&
+    raw.every(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        typeof (item as QfSurahVerseItem).ayah === 'number' &&
+        Number.isInteger((item as QfSurahVerseItem).ayah) &&
+        (item as QfSurahVerseItem).ayah >= 1 &&
+        typeof (item as QfSurahVerseItem).textUthmani === 'string' &&
+        (item as QfSurahVerseItem).textUthmani.trim().length > 0
+    )
+  );
+}
 
+async function loadStaticFallbackSurah(surahNumber: number): Promise<UthmaniAyah[]> {
   const response = await fetch(`/quran-text/${surahNumber}.txt`);
   if (!response.ok) {
     throw new Error(`Unable to load Surah ${surahNumber} text.`);
   }
 
   const rawText = await response.text();
-  const parsed = parseSurahText(surahNumber, rawText);
-  surahCache.set(surahNumber, parsed);
-  return parsed;
+  return parseSurahText(surahNumber, rawText);
+}
+
+export async function loadSurahAyahs(surahNumber: number): Promise<UthmaniAyah[]> {
+  const cached = surahCache.get(surahNumber);
+  if (cached) return cached;
+
+  const existingPromise = pendingSurahFetches.get(surahNumber);
+  if (existingPromise) return existingPromise;
+
+  const fetchPromise = (async (): Promise<UthmaniAyah[]> => {
+    const storageKey = `${QF_CACHE_PREFIX}surah:${surahNumber}`;
+    const cachedQfVerses = await readTimedCache<QfSurahVerseItem[]>(storageKey);
+    if (isValidQfVerseList(cachedQfVerses)) {
+      const parsed = parseQfSurahVerses(surahNumber, cachedQfVerses);
+      surahCache.set(surahNumber, parsed);
+      return parsed;
+    }
+
+    if (getQfProxyBaseUrls().length > 0) {
+      try {
+        const data = await fetchJsonFromQfProxy<QfSurahResponse>(
+          `/api/quran/surah/${surahNumber}`
+        );
+        if (isValidQfVerseList(data?.verses)) {
+          const compactVerses: QfSurahVerseItem[] = data.verses.map((v) => ({
+            ayah: v.ayah,
+            textUthmani: v.textUthmani.trim(),
+          }));
+          await writeTimedCache(storageKey, compactVerses);
+          const parsed = parseQfSurahVerses(surahNumber, compactVerses);
+          surahCache.set(surahNumber, parsed);
+          return parsed;
+        }
+        console.warn(`Invalid QF proxy surah payload for Surah ${surahNumber}; using static fallback.`);
+      } catch (err) {
+        console.warn(
+          `QF proxy text fetch failed for Surah ${surahNumber}; using static fallback.`,
+          err
+        );
+      }
+    }
+
+    const fallback = await loadStaticFallbackSurah(surahNumber);
+    surahCache.set(surahNumber, fallback);
+    return fallback;
+  })().finally(() => {
+    pendingSurahFetches.delete(surahNumber);
+  });
+
+  pendingSurahFetches.set(surahNumber, fetchPromise);
+  return fetchPromise;
 }
