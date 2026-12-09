@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -35,6 +35,7 @@ import { type QariId } from '@/data/reciters';
 import { getSurahByNumber } from '@/data/surah-catalog';
 import { usePwaInstall } from '@/hooks/use-pwa-install';
 import { useRecitationPlayer } from '@/hooks/use-recitation-player';
+import { useScreenWakeLock } from '@/hooks/use-screen-wake-lock';
 import { useTheme } from '@/hooks/use-theme';
 import { useTilawaAyahCheck } from '@/hooks/use-tilawa-ayah-check';
 import { tilawaEngine } from '@/services/tilawa/tilawaEngine';
@@ -208,6 +209,23 @@ export default function VerifyScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [records, setRecords] = useState<VerifiedAyahRecord[]>([]);
   const [isHydratedFromUrl, setIsHydratedFromUrl] = useState(false);
+  const [isScreenFocused, setIsScreenFocused] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsScreenFocused(true);
+      return () => {
+        setIsScreenFocused(false);
+      };
+    }, [])
+  );
+
+  const shouldKeepScreenAwake =
+    isScreenFocused && (stage === 'voice-check' || tilawa.listenStatus !== 'idle');
+  const { ensureAwake: ensureVoiceWakeLock } = useScreenWakeLock(
+    shouldKeepScreenAwake,
+    'voice-verification'
+  );
 
   const seenRandomKeysRef = useRef<Set<string>>(new Set());
   const hydratedFromUrlRef = useRef(false);
@@ -1078,6 +1096,7 @@ export default function VerifyScreen() {
                     lastResult={tilawa.lastResult}
                     onStartListening={() => {
                       stopRecitation();
+                      ensureVoiceWakeLock();
                       void tilawa.startListening(
                         activeAyah.surahNumber,
                         activeAyah.ayahNumber,
