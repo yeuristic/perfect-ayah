@@ -557,6 +557,34 @@ export default function SettingsScreen() {
                     thumbColor={theme.surface}
                   />
                 </View>
+
+                <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+                <View style={styles.switchRow}>
+                  <View style={styles.switchTextCol}>
+                    <Text
+                      style={[styles.switchTitle, { color: theme.text, fontFamily: Fonts.sans }]}>
+                      Skip Letter Verification
+                    </Text>
+                    <Text
+                      style={[
+                        styles.switchDesc,
+                        { color: theme.textSecondary, fontFamily: Fonts.sans },
+                      ]}>
+                      When enabled, verification finishes right after Voice Recitation without
+                      opening Step 2 (Letter Verification).
+                    </Text>
+                  </View>
+                  <Switch
+                    value={settings.skipLetterVerification}
+                    onValueChange={(value) => {
+                      setResetNotice(null);
+                      void updateSettings({ skipLetterVerification: value });
+                    }}
+                    trackColor={{ false: theme.borderStrong, true: theme.primary }}
+                    thumbColor={theme.surface}
+                  />
+                </View>
               </View>
 
               {/* Section 4: Appearance & Arabic Script */}

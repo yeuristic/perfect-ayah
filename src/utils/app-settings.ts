@@ -14,6 +14,7 @@ export interface AppSettings {
   defaultVerifyMode: DefaultVerifyMode;
   showPreviousAyahCue: boolean;
   autoAdvanceLetterQuiz: boolean;
+  skipLetterVerification: boolean;
   themePreference: ThemePreference;
   arabicFontScale: ArabicFontScale;
 }
@@ -24,6 +25,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultVerifyMode: 'specific',
   showPreviousAyahCue: true,
   autoAdvanceLetterQuiz: true,
+  skipLetterVerification: false,
   themePreference: 'system',
   arabicFontScale: 'standard',
 };
@@ -95,6 +97,10 @@ export async function loadAppSettings(): Promise<AppSettings> {
         typeof record.autoAdvanceLetterQuiz === 'boolean'
           ? record.autoAdvanceLetterQuiz
           : DEFAULT_APP_SETTINGS.autoAdvanceLetterQuiz,
+      skipLetterVerification:
+        typeof record.skipLetterVerification === 'boolean'
+          ? record.skipLetterVerification
+          : DEFAULT_APP_SETTINGS.skipLetterVerification,
       themePreference: isValidThemePreference(record.themePreference)
         ? record.themePreference
         : DEFAULT_APP_SETTINGS.themePreference,

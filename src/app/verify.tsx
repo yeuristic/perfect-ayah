@@ -119,6 +119,7 @@ type ActiveAyahContext = {
   wordBaseLengths: number[];
   ayahWordCounts: Record<number, number>;
   ayahWordBaseLengths: Record<number, number[]>;
+  ayahWords: Record<number, string[]>;
   ayahMaskedWords: Record<number, MaskedTextSegment[][]>;
   wordTranslations?: WordTranslationSegment[];
   ayahWordTranslations?: Record<number, WordTranslationSegment[]>;
@@ -150,6 +151,7 @@ function buildAyahContext(
 
   const ayahWordCounts: Record<number, number> = {};
   const ayahWordBaseLengths: Record<number, number[]> = {};
+  const ayahWords: Record<number, string[]> = {};
   const ayahMaskedWords: Record<number, MaskedTextSegment[][]> = {};
   const ayahWordTranslations: Record<number, WordTranslationSegment[]> = {};
   for (let i = 0; i < ayahs.length; i++) {
@@ -160,6 +162,7 @@ function buildAyahContext(
     if (i >= ayahNum - 1) {
       ayahWordCounts[item.ayah] = item.words.length;
       ayahWordBaseLengths[item.ayah] = computeWordBaseLengths(item.words);
+      ayahWords[item.ayah] = item.words.map((w) => w.text);
       ayahMaskedWords[item.ayah] = item.words.map((w) => maskWordConfusedLetters(w.text));
     }
   }
@@ -174,6 +177,7 @@ function buildAyahContext(
     wordBaseLengths: ayahWordBaseLengths[ayahNum] ?? computeWordBaseLengths(target.words),
     ayahWordCounts,
     ayahWordBaseLengths,
+    ayahWords,
     ayahMaskedWords,
     wordTranslations: target.wordTranslations,
     ayahWordTranslations:
@@ -788,7 +792,7 @@ export default function VerifyScreen() {
           );
           lastContext = ctx;
 
-          if (ctx.questions.length > 0) {
+          if (!settings.skipLetterVerification && ctx.questions.length > 0) {
             nextQueue.push(ctx);
           } else {
             autoCompletedRecords.push({
@@ -798,6 +802,7 @@ export default function VerifyScreen() {
               ayahText: ctx.ayahText,
               voiceVerified: ctx.voiceVerified,
               voiceMistakeCount: ctx.voiceMistakeCount,
+              letterVerificationSkipped: settings.skipLetterVerification && ctx.questions.length > 0,
               logs: [],
             });
           }
@@ -828,7 +833,7 @@ export default function VerifyScreen() {
         setStage('setup');
       }
     })();
-  }, [activeAyah, stage, tilawa]);
+  }, [activeAyah, settings.skipLetterVerification, stage, tilawa]);
 
   const handleSkipToLetterQuiz = () => {
     if (!activeAyah) return;
@@ -1202,6 +1207,7 @@ export default function VerifyScreen() {
                     totalWords={activeAyah.totalWords}
                     wordBaseLengths={activeAyah.wordBaseLengths}
                     ayahWordBaseLengths={activeAyah.ayahWordBaseLengths}
+                    ayahWords={activeAyah.ayahWords}
                     ayahMaskedWords={activeAyah.ayahMaskedWords}
                     ayahWordTranslations={activeAyah.ayahWordTranslations}
                     previousAyahs={activeAyah.previousAyahs}
@@ -1210,6 +1216,10 @@ export default function VerifyScreen() {
                     onChangeQari={handleChangeQari}
                     showPreviousAyahCueByDefault={settings.showPreviousAyahCue}
                     arabicFontScale={settings.arabicFontScale}
+                    skipLetterVerification={settings.skipLetterVerification}
+                    onToggleSkipLetterVerification={(skip) => {
+                      void updateSettings({ skipLetterVerification: skip });
+                    }}
                     audioStatus={recitationPlayer.status}
                     playingAyahNumber={recitationPlayer.activeAyahNumber}
                     audioError={recitationPlayer.errorMessage}

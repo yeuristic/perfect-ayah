@@ -29,6 +29,7 @@ export function SessionSummary({
   const fontMultiplier = getArabicFontMultiplier(arabicFontScale);
 
   const totalAyahs = records.length;
+  const voicePassedCount = records.filter((r) => r.voiceVerified).length;
   const totalLetters = records.reduce((sum, r) => sum + r.logs.length, 0);
   const correctLetters = records.reduce(
     (sum, r) => sum + r.logs.filter((l) => l.isCorrect).length,
@@ -61,10 +62,10 @@ export function SessionSummary({
               { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
             ]}>
             <Text style={[styles.statValue, { color: theme.primary, fontFamily: Fonts.serif }]}>
-              {accuracy}%
+              {totalLetters > 0 ? `${accuracy}%` : `${voicePassedCount} / ${totalAyahs}`}
             </Text>
             <Text style={[styles.statLabel, { color: theme.textSecondary, fontFamily: Fonts.sans }]}>
-              Letter Accuracy
+              {totalLetters > 0 ? 'Letter Accuracy' : 'Voice Passed'}
             </Text>
           </View>
 
@@ -74,10 +75,10 @@ export function SessionSummary({
               { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
             ]}>
             <Text style={[styles.statValue, { color: theme.primary, fontFamily: Fonts.serif }]}>
-              {correctLetters} / {totalLetters}
+              {totalLetters > 0 ? `${correctLetters} / ${totalLetters}` : 'Skipped'}
             </Text>
             <Text style={[styles.statLabel, { color: theme.textSecondary, fontFamily: Fonts.sans }]}>
-              Letters Checked
+              {totalLetters > 0 ? 'Letters Checked' : 'Letter Check'}
             </Text>
           </View>
         </View>

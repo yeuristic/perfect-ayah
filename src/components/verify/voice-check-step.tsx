@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Fragment, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { getQariById, QARI_CATALOG, type QariId } from '@/data/reciters';
@@ -31,6 +31,7 @@ type VoiceCheckStepProps = {
   totalWords: number;
   wordBaseLengths?: number[];
   ayahWordBaseLengths?: Record<number, number[]>;
+  ayahWords?: Record<number, string[]>;
   ayahMaskedWords?: Record<number, MaskedTextSegment[][]>;
   ayahWordTranslations?: Record<number, WordTranslationSegment[]>;
   previousAyahs: PreviousAyahItem[];
@@ -64,6 +65,8 @@ type VoiceCheckStepProps = {
   onCancelListening: () => void;
   onSkipToLetterQuiz: () => void;
   onFinishSession: () => void;
+  skipLetterVerification?: boolean;
+  onToggleSkipLetterVerification?: (skip: boolean) => void;
 };
 
 const STAGE_LABELS: Record<LoadProgress['stage'], string> = {
@@ -84,6 +87,7 @@ export function VoiceCheckStep({
   totalWords,
   wordBaseLengths,
   ayahWordBaseLengths,
+  ayahWords,
   ayahMaskedWords,
   ayahWordTranslations,
   previousAyahs,
@@ -117,6 +121,8 @@ export function VoiceCheckStep({
   onCancelListening,
   onSkipToLetterQuiz,
   onFinishSession,
+  skipLetterVerification = false,
+  onToggleSkipLetterVerification,
 }: VoiceCheckStepProps) {
   const theme = useTheme();
   const [showQariPicker, setShowQariPicker] = useState(false);
@@ -167,7 +173,9 @@ export function VoiceCheckStep({
       latestAyahProgress.ayahNumber === surahTotalVerses &&
       latestDetectedCount >= latestAyahProgress.totalWords
     ) {
-      return 'End of surah reached — tap Done Reciting — Verify Letters';
+      return skipLetterVerification
+        ? 'End of surah reached — tap Done Reciting'
+        : 'End of surah reached — tap Done Reciting — Verify Letters';
     }
     if (positionState === 'locked' && latestAyahProgress) {
       if (visibleAyahProgress.length === 1) {
@@ -186,7 +194,7 @@ export function VoiceCheckStep({
       <View style={styles.stepTopBar}>
         <View style={[styles.stepBadge, { backgroundColor: theme.primarySoft }]}>
           <Text style={[styles.stepBadgeText, { color: theme.primary, fontFamily: Fonts.sans }]}>
-            STEP 1 OF 2 · VOICE RECITATION
+            {skipLetterVerification ? 'VOICE RECITATION' : 'STEP 1 OF 2 · VOICE RECITATION'}
           </Text>
         </View>
 
@@ -451,6 +459,7 @@ export function VoiceCheckStep({
                     ayahWordBaseLengths?.[item.ayahNumber] ??
                     (item.ayahNumber === ayahNumber ? wordBaseLengths : undefined);
                   const isRowComplete = detectedInRow >= item.totalWords;
+                  const rowWords = ayahWords?.[item.ayahNumber];
                   const rowMaskedWords = ayahMaskedWords?.[item.ayahNumber];
                   const rowTranslations = ayahWordTranslations?.[item.ayahNumber];
                   const revealedTranslations =
@@ -476,7 +485,44 @@ export function VoiceCheckStep({
                           Ayah {item.ayahNumber}
                         </Text>
                       )}
-                      {rowMaskedWords ? (
+                      {skipLetterVerification && rowWords ? (
+                        <Text
+                          style={[
+                            styles.liveArabic,
+                            {
+                              color: theme.text,
+                              fontFamily: Fonts.uthmani,
+                              fontSize: liveArabicFontSize,
+                              lineHeight: liveArabicLineHeight,
+                            },
+                          ]}>
+                          {rowWords.slice(0, detectedInRow).map((wordText, wIdx) => {
+                            const isLatestWord =
+                              isLastRow && !isRowComplete && wIdx === detectedInRow - 1;
+                            return (
+                              <Fragment key={wIdx}>
+                                {wIdx > 0 && ' '}
+                                <Text style={isLatestWord ? { color: theme.primary } : undefined}>
+                                  {wordText}
+                                </Text>
+                              </Fragment>
+                            );
+                          })}
+                          {isRowComplete && (
+                            <Text
+                              style={[
+                                styles.ayahDoneGlyph,
+                                {
+                                  color: theme.primary,
+                                  fontFamily: Fonts.uthmani,
+                                  fontSize: ayahMarkFontSize,
+                                },
+                              ]}>
+                              {` ﴿${toArabicIndicNumber(item.ayahNumber)}﴾`}
+                            </Text>
+                          )}
+                        </Text>
+                      ) : rowMaskedWords ? (
                         <Text
                           style={[
                             styles.liveArabic,
@@ -756,7 +802,9 @@ export function VoiceCheckStep({
                     ? 'Starting Mic...'
                     : isChecking
                       ? 'Verifying...'
-                      : 'Done Reciting — Verify Letters'}
+                      : skipLetterVerification
+                        ? 'Done Reciting'
+                        : 'Done Reciting — Verify Letters'}
                 </Text>
             </Pressable>
 
@@ -791,7 +839,7 @@ export function VoiceCheckStep({
               </Text>
             </Pressable>
 
-            {(errorMessage || (lastResult && !lastResult.passed)) && (
+            {!skipLetterVerification && (errorMessage || (lastResult && !lastResult.passed)) && (
               <Pressable
                 onPress={onSkipToLetterQuiz}
                 style={({ pressed }) => [
@@ -822,6 +870,30 @@ export function VoiceCheckStep({
                 </Text>
               </Pressable>
             )}
+          </View>
+        )}
+
+        {isSupported && onToggleSkipLetterVerification && (
+          <View style={[styles.skipSwitchRow, { borderTopColor: theme.border }]}>
+            <View style={styles.skipSwitchTextCol}>
+              <Text style={[styles.skipSwitchTitle, { color: theme.text, fontFamily: Fonts.sans }]}>
+                Skip Letter Verification
+              </Text>
+              <Text
+                style={[
+                  styles.skipSwitchDesc,
+                  { color: theme.textSecondary, fontFamily: Fonts.sans },
+                ]}>
+                Finish immediately after voice recitation
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel="Skip Letter Verification"
+              value={skipLetterVerification}
+              onValueChange={onToggleSkipLetterVerification}
+              trackColor={{ false: theme.borderStrong, true: theme.primary }}
+              thumbColor={theme.surface}
+            />
           </View>
         )}
       </View>
@@ -1234,5 +1306,30 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlign: 'left',
     writingDirection: 'ltr',
+  },
+  skipSwitchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 12,
+    marginTop: 2,
+  },
+  skipSwitchTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  skipSwitchTitle: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    writingDirection: 'ltr',
+    textAlign: 'left',
+  },
+  skipSwitchDesc: {
+    fontSize: 12,
+    lineHeight: 16,
+    writingDirection: 'ltr',
+    textAlign: 'left',
   },
 });
