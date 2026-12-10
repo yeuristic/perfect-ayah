@@ -81,16 +81,15 @@ export function LetterQuizStep({
         ? questions[questionIndex + 1]!.wordIndex
         : (totalWords ?? Number.MAX_SAFE_INTEGER);
 
-  const confusedWordIndices = new Set(questions.map((q) => q.wordIndex));
   const missedWordIndices = new Set(
     logs.filter((l) => !l.isCorrect).map((l) => l.question.wordIndex)
   );
   const revealedTranslationSegments = (wordTranslations ?? []).filter(
     (seg) => seg.endWordIndex < firstUnansweredWordIndex
   );
-  const hasHighlightedTranslation = revealedTranslationSegments.some((seg) => {
+  const hasMistakeInRevealed = revealedTranslationSegments.some((seg) => {
     for (let wIdx = seg.startWordIndex; wIdx <= seg.endWordIndex; wIdx++) {
-      if (confusedWordIndices.has(wIdx)) return true;
+      if (missedWordIndices.has(wIdx)) return true;
     }
     return false;
   });
@@ -280,11 +279,12 @@ export function LetterQuizStep({
                     { color: theme.textSecondary, fontFamily: Fonts.sans },
                   ]}>
                   {revealedTranslationSegments.map((seg, segIdx) => {
-                    let hasConfused = false;
                     let hasMistake = false;
                     for (let wIdx = seg.startWordIndex; wIdx <= seg.endWordIndex; wIdx++) {
-                      if (confusedWordIndices.has(wIdx)) hasConfused = true;
-                      if (missedWordIndices.has(wIdx)) hasMistake = true;
+                      if (missedWordIndices.has(wIdx)) {
+                        hasMistake = true;
+                        break;
+                      }
                     }
 
                     return (
@@ -292,19 +292,13 @@ export function LetterQuizStep({
                         {segIdx > 0 && ' '}
                         <Text
                           style={
-                            hasConfused && hasMistake
+                            hasMistake
                               ? {
                                   fontWeight: '700',
                                   color: theme.error,
                                   backgroundColor: theme.errorSoft,
                                 }
-                              : hasConfused
-                                ? {
-                                    fontWeight: '700',
-                                    color: theme.accent,
-                                    backgroundColor: theme.accentSoft,
-                                  }
-                                : undefined
+                              : undefined
                           }>
                           {seg.text}
                         </Text>
@@ -312,13 +306,13 @@ export function LetterQuizStep({
                     );
                   })}
                 </Text>
-                {hasHighlightedTranslation && (
+                {hasMistakeInRevealed && (
                   <Text
                     style={[
                       styles.translationNote,
-                      { color: theme.textMuted, fontFamily: Fonts.sans },
+                      { color: theme.error, fontFamily: Fonts.sans },
                     ]}>
-                    Highlighted words contain similar-sounding letters
+                    You altered the meaning of the red-highlighted text by using a different Arabic letter.
                   </Text>
                 )}
               </>

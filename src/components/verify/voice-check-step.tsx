@@ -455,13 +455,6 @@ export function VoiceCheckStep({
                   const rowTranslations = ayahWordTranslations?.[item.ayahNumber];
                   const revealedTranslations =
                     rowTranslations?.filter((seg) => seg.endWordIndex < detectedInRow) ?? [];
-                  const hasHighlightedTranslation = revealedTranslations.some((seg) => {
-                    if (!rowMaskedWords) return false;
-                    for (let wIdx = seg.startWordIndex; wIdx <= seg.endWordIndex; wIdx++) {
-                      if (rowMaskedWords[wIdx]?.some((s) => s.isBlank)) return true;
-                    }
-                    return false;
-                  });
 
                   return (
                     <View
@@ -579,19 +572,6 @@ export function VoiceCheckStep({
                               { color: theme.textSecondary, fontFamily: Fonts.sans },
                             ]}>
                             {revealedTranslations.map((seg, segIdx) => {
-                              let hasConfusedLetter = false;
-                              if (rowMaskedWords) {
-                                for (
-                                  let wIdx = seg.startWordIndex;
-                                  wIdx <= seg.endWordIndex;
-                                  wIdx++
-                                ) {
-                                  if (rowMaskedWords[wIdx]?.some((s) => s.isBlank)) {
-                                    hasConfusedLetter = true;
-                                    break;
-                                  }
-                                }
-                              }
                               const isLatestPhrase =
                                 isLastRow && !isRowComplete && seg.endWordIndex === detectedInRow - 1;
 
@@ -600,18 +580,12 @@ export function VoiceCheckStep({
                                   {segIdx > 0 && ' '}
                                   <Text
                                     style={
-                                      hasConfusedLetter
+                                      isLatestPhrase
                                         ? {
-                                            fontWeight: '700',
-                                            color: theme.accent,
-                                            backgroundColor: theme.accentSoft,
+                                            fontWeight: '600',
+                                            color: theme.text,
                                           }
-                                        : isLatestPhrase
-                                          ? {
-                                              fontWeight: '600',
-                                              color: theme.text,
-                                            }
-                                          : undefined
+                                        : undefined
                                     }>
                                     {seg.text}
                                   </Text>
@@ -619,15 +593,6 @@ export function VoiceCheckStep({
                               );
                             })}
                           </Text>
-                          {hasHighlightedTranslation && (
-                            <Text
-                              style={[
-                                styles.wordTranslationNote,
-                                { color: theme.textMuted, fontFamily: Fonts.sans },
-                              ]}>
-                              Highlighted words contain similar-sounding letters
-                            </Text>
-                          )}
                         </View>
                       )}
                     </View>
@@ -1267,12 +1232,6 @@ const styles = StyleSheet.create({
   wordTranslationText: {
     fontSize: 13.5,
     lineHeight: 22,
-    textAlign: 'left',
-    writingDirection: 'ltr',
-  },
-  wordTranslationNote: {
-    fontSize: 11.5,
-    lineHeight: 16,
     textAlign: 'left',
     writingDirection: 'ltr',
   },
