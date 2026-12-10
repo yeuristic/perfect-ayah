@@ -258,7 +258,7 @@ export async function loadSurahAyahs(surahNumber: number): Promise<UthmaniAyah[]
     if (getQfProxyBaseUrls().length > 0) {
       try {
         const data = await fetchJsonFromQfProxy<QfSurahResponse>(
-          `/api/quran/surah/${surahNumber}`
+          `/api/quran/surah/${surahNumber}?v=3`
         );
         if (isValidQfVerseList(data?.verses)) {
           const compactVerses: QfSurahVerseItem[] = data.verses.map((v) => ({
