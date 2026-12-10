@@ -132,7 +132,7 @@ export const CONFUSED_LETTER_FAMILIES: ConfusedLetterFamily[] = [
     arabicAfter: '',
     transliteration: 'Ghayril-maghdubi ‘alayhim wa la-d-dallin',
     meaningNote:
-      'Replacing ض (to go astray) with ظ (to remain), ذ (to be humbled), or ز (to slip) alters the Arabic root completely in the closing verse of Al-Fatihah.',
+      'Replacing ض in الضَّالِّينَ (“those who go astray”) with ظ (“those who remain”), ذ (“those who are humbled”), or ز (“those who slip”) changes the Arabic root and meaning completely in the closing verse of Al-Fatihah.',
   },
   {
     id: 'sibilants',
