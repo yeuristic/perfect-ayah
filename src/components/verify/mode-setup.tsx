@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -19,6 +20,10 @@ import type { EngineStatus } from '@/hooks/use-tilawa-ayah-check';
 import type { TilawaTier } from '@/services/tilawa/types';
 
 export type VerifyMode = 'specific' | 'random';
+type SurahFilterScope = 'popular' | 'all';
+
+const SURAH_FILTER_STORAGE_KEY = '@perfect_ayah/surah_filter_scope_v1';
+let cachedFilterScope: SurahFilterScope = 'popular';
 
 export function VerifyModeTabs({
   mode,
@@ -219,10 +224,34 @@ export function ModeSetup({
   onStartSpecific,
 }: ModeSetupProps) {
   const theme = useTheme();
-  const [filterScope, setFilterScope] = useState<'popular' | 'all'>('popular');
+  const [filterScope, setFilterScope] = useState<SurahFilterScope>(cachedFilterScope);
+  const userChangedFilterRef = useRef(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [internalPickerSurah, setInternalPickerSurah] = useState<number | null>(null);
   const [ayahSearch, setAyahSearch] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void AsyncStorage.getItem(SURAH_FILTER_STORAGE_KEY)
+      .then((raw) => {
+        if (!active || userChangedFilterRef.current) return;
+        if (raw === 'popular' || raw === 'all') {
+          cachedFilterScope = raw;
+          setFilterScope(raw);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleChangeFilterScope = (next: SurahFilterScope) => {
+    userChangedFilterRef.current = true;
+    cachedFilterScope = next;
+    setFilterScope(next);
+    void AsyncStorage.setItem(SURAH_FILTER_STORAGE_KEY, next).catch(() => {});
+  };
 
   const pickerSurahNumber =
     controlledPickerSurah !== undefined ? controlledPickerSurah : internalPickerSurah;
@@ -318,7 +347,7 @@ export function ModeSetup({
       <View style={styles.specificPanel}>
           <View style={styles.filterRow}>
             <Pressable
-              onPress={() => setFilterScope('popular')}
+              onPress={() => handleChangeFilterScope('popular')}
               style={({ pressed }) => [
                 styles.filterPill,
                 {
@@ -340,7 +369,7 @@ export function ModeSetup({
             </Pressable>
 
             <Pressable
-              onPress={() => setFilterScope('all')}
+              onPress={() => handleChangeFilterScope('all')}
               style={({ pressed }) => [
                 styles.filterPill,
                 {
