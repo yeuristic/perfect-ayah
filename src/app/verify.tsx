@@ -17,7 +17,11 @@ import {
   AyahCompleteCard,
   type VerifiedAyahRecord,
 } from '@/components/verify/ayah-complete-card';
-import { LetterQuizStep, type AyahLetterLogEntry } from '@/components/verify/letter-quiz-step';
+import {
+  LetterQuizStep,
+  type AyahLetterLogEntry,
+  type CompletedLetterQuizAyah,
+} from '@/components/verify/letter-quiz-step';
 import { MemorizedSurahPicker } from '@/components/verify/memorized-surah-picker';
 import {
   MemorizedSummaryBar,
@@ -148,13 +152,15 @@ function buildAyahContext(
   const ayahWordBaseLengths: Record<number, number[]> = {};
   const ayahMaskedWords: Record<number, MaskedTextSegment[][]> = {};
   const ayahWordTranslations: Record<number, WordTranslationSegment[]> = {};
-  for (let i = ayahNum - 1; i < ayahs.length; i++) {
+  for (let i = 0; i < ayahs.length; i++) {
     const item = ayahs[i]!;
-    ayahWordCounts[item.ayah] = item.words.length;
-    ayahWordBaseLengths[item.ayah] = computeWordBaseLengths(item.words);
-    ayahMaskedWords[item.ayah] = item.words.map((w) => maskWordConfusedLetters(w.text));
     if (item.wordTranslations && item.wordTranslations.length > 0) {
       ayahWordTranslations[item.ayah] = item.wordTranslations;
+    }
+    if (i >= ayahNum - 1) {
+      ayahWordCounts[item.ayah] = item.words.length;
+      ayahWordBaseLengths[item.ayah] = computeWordBaseLengths(item.words);
+      ayahMaskedWords[item.ayah] = item.words.map((w) => maskWordConfusedLetters(w.text));
     }
   }
 
@@ -227,7 +233,28 @@ export default function VerifyScreen() {
   useFocusEffect(
     useCallback(() => {
       setIsScreenFocused(true);
-      return () => {
+      const completedLetterAyahs: CompletedLetterQuizAyah[] =
+    stage === 'letter-quiz' && activeAyah
+      ? (() => {
+          const byAyah = new Map<number, CompletedLetterQuizAyah>();
+          for (const rec of records) {
+            if (
+              rec.surahNumber === activeAyah.surahNumber &&
+              rec.ayahNumber < activeAyah.ayahNumber
+            ) {
+              byAyah.set(rec.ayahNumber, {
+                ayahNumber: rec.ayahNumber,
+                ayahText: rec.ayahText,
+                logs: rec.logs,
+                wordTranslations: activeAyah.ayahWordTranslations?.[rec.ayahNumber],
+              });
+            }
+          }
+          return Array.from(byAyah.values()).sort((a, b) => a.ayahNumber - b.ayahNumber);
+        })()
+      : [];
+
+  return () => {
         setIsScreenFocused(false);
       };
     }, [])
@@ -247,7 +274,28 @@ export default function VerifyScreen() {
 
   useEffect(() => {
     isMountedRef.current = true;
-    return () => {
+    const completedLetterAyahs: CompletedLetterQuizAyah[] =
+    stage === 'letter-quiz' && activeAyah
+      ? (() => {
+          const byAyah = new Map<number, CompletedLetterQuizAyah>();
+          for (const rec of records) {
+            if (
+              rec.surahNumber === activeAyah.surahNumber &&
+              rec.ayahNumber < activeAyah.ayahNumber
+            ) {
+              byAyah.set(rec.ayahNumber, {
+                ayahNumber: rec.ayahNumber,
+                ayahText: rec.ayahText,
+                logs: rec.logs,
+                wordTranslations: activeAyah.ayahWordTranslations?.[rec.ayahNumber],
+              });
+            }
+          }
+          return Array.from(byAyah.values()).sort((a, b) => a.ayahNumber - b.ayahNumber);
+        })()
+      : [];
+
+  return () => {
       isMountedRef.current = false;
     };
   }, []);
@@ -286,7 +334,28 @@ export default function VerifyScreen() {
         }
       });
 
-    return () => {
+    const completedLetterAyahs: CompletedLetterQuizAyah[] =
+    stage === 'letter-quiz' && activeAyah
+      ? (() => {
+          const byAyah = new Map<number, CompletedLetterQuizAyah>();
+          for (const rec of records) {
+            if (
+              rec.surahNumber === activeAyah.surahNumber &&
+              rec.ayahNumber < activeAyah.ayahNumber
+            ) {
+              byAyah.set(rec.ayahNumber, {
+                ayahNumber: rec.ayahNumber,
+                ayahText: rec.ayahText,
+                logs: rec.logs,
+                wordTranslations: activeAyah.ayahWordTranslations?.[rec.ayahNumber],
+              });
+            }
+          }
+          return Array.from(byAyah.values()).sort((a, b) => a.ayahNumber - b.ayahNumber);
+        })()
+      : [];
+
+  return () => {
       cancelled = true;
     };
   }, [isLoaded, tilawa.isSupported, settings.tilawaTier, tilawa.loadedTier]);
@@ -925,6 +994,27 @@ export default function VerifyScreen() {
           }
         : undefined;
 
+  const completedLetterAyahs: CompletedLetterQuizAyah[] =
+    stage === 'letter-quiz' && activeAyah
+      ? (() => {
+          const byAyah = new Map<number, CompletedLetterQuizAyah>();
+          for (const rec of records) {
+            if (
+              rec.surahNumber === activeAyah.surahNumber &&
+              rec.ayahNumber < activeAyah.ayahNumber
+            ) {
+              byAyah.set(rec.ayahNumber, {
+                ayahNumber: rec.ayahNumber,
+                ayahText: rec.ayahText,
+                logs: rec.logs,
+                wordTranslations: activeAyah.ayahWordTranslations?.[rec.ayahNumber],
+              });
+            }
+          }
+          return Array.from(byAyah.values()).sort((a, b) => a.ayahNumber - b.ayahNumber);
+        })()
+      : [];
+
   return (
     <View
       style={[
@@ -1177,6 +1267,7 @@ export default function VerifyScreen() {
                     ayahText={activeAyah.ayahText}
                     totalWords={activeAyah.totalWords}
                     wordTranslations={activeAyah.wordTranslations}
+                    completedAyahs={completedLetterAyahs}
                     questions={activeAyah.questions}
                     voiceVerified={activeAyah.voiceVerified}
                     voiceMistakeCount={activeAyah.voiceMistakeCount}

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Fragment, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Fragment, type ComponentRef, useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { toArabicIndicNumber } from '@/data/surah-catalog';
@@ -16,12 +16,20 @@ export type AyahLetterLogEntry = {
   isCorrect: boolean;
 };
 
+export type CompletedLetterQuizAyah = {
+  ayahNumber: number;
+  ayahText: string;
+  logs: AyahLetterLogEntry[];
+  wordTranslations?: WordTranslationSegment[];
+};
+
 type LetterQuizStepProps = {
   surahName: string;
   ayahNumber: number;
   ayahText: string;
   totalWords?: number;
   wordTranslations?: WordTranslationSegment[];
+  completedAyahs?: CompletedLetterQuizAyah[];
   questions: AyahLetterQuestion[];
   voiceVerified: boolean;
   voiceMistakeCount?: number;
@@ -39,6 +47,7 @@ export function LetterQuizStep({
   ayahText,
   totalWords,
   wordTranslations,
+  completedAyahs = [],
   questions,
   voiceVerified,
   voiceMistakeCount = 0,
@@ -59,6 +68,7 @@ export function LetterQuizStep({
   const [answerStatus, setAnswerStatus] = useState<'correct' | 'incorrect' | null>(null);
   const [logs, setLogs] = useState<AyahLetterLogEntry[]>([]);
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const completedScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
 
   useEffect(() => {
     return () => {
@@ -199,6 +209,40 @@ export function LetterQuizStep({
     return segments.map((seg, i) => <Fragment key={i}>{seg}</Fragment>);
   };
 
+  const renderCompletedArabic = (completedText: string, completedLogs: AyahLetterLogEntry[]) => {
+    const sortedLogs = [...completedLogs].sort(
+      (a, b) => a.question.charIndexInAyah - b.question.charIndexInAyah
+    );
+    const segments: React.ReactNode[] = [];
+    let cursor = 0;
+
+    for (const entry of sortedLogs) {
+      const q = entry.question;
+      if (q.charIndexInAyah < cursor) continue;
+      if (q.charIndexInAyah > cursor) {
+        segments.push(completedText.substring(cursor, q.charIndexInAyah));
+      }
+      segments.push(
+        <Text
+          key={`done-${q.id}`}
+          style={{
+            color: entry.isCorrect ? theme.primary : theme.error,
+            textDecorationLine: entry.isCorrect ? 'none' : 'underline',
+            fontWeight: '700',
+          }}>
+          {q.correctAnswer}
+        </Text>
+      );
+      cursor = q.charIndexInAyah + q.questionChar.length;
+    }
+
+    if (cursor < completedText.length) {
+      segments.push(completedText.substring(cursor));
+    }
+
+    return segments.map((seg, i) => <Fragment key={i}>{seg}</Fragment>);
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.topRow}>
@@ -242,6 +286,94 @@ export function LetterQuizStep({
             </Text>
           </View>
         </View>
+
+        {completedAyahs.length > 0 && (
+          <View
+            style={[
+              styles.completedAyahsBox,
+              { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
+            ]}>
+            <ScrollView
+              ref={completedScrollRef}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator
+              contentContainerStyle={styles.completedAyahsList}
+              onContentSizeChange={() =>
+                completedScrollRef.current?.scrollToEnd({ animated: false })
+              }>
+              {completedAyahs.map((item, idx) => {
+                const itemMissedWords = new Set(
+                  item.logs.filter((l) => !l.isCorrect).map((l) => l.question.wordIndex)
+                );
+
+                return (
+                  <View
+                    key={item.ayahNumber}
+                    style={[
+                      styles.completedAyahRow,
+                      idx > 0 && {
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: theme.border,
+                        paddingTop: 10,
+                      },
+                    ]}>
+                    <Text
+                      style={[
+                        styles.completedArabic,
+                        {
+                          color: theme.textSecondary,
+                          fontFamily: Fonts.uthmani,
+                          fontSize: Math.round((isCompact ? 20 : 23) * fontMultiplier),
+                          lineHeight: Math.round((isCompact ? 38 : 44) * fontMultiplier),
+                        },
+                      ]}>
+                      {renderCompletedArabic(item.ayahText, item.logs)}
+                      <Text style={{ color: theme.primary, fontSize: 16, fontWeight: '700' }}>
+                        {` ﴿${toArabicIndicNumber(item.ayahNumber)}﴾`}
+                      </Text>
+                    </Text>
+
+                    {item.wordTranslations && item.wordTranslations.length > 0 && (
+                      <Text
+                        style={[
+                          styles.completedTranslationText,
+                          { color: theme.textSecondary, fontFamily: Fonts.sans },
+                        ]}>
+                        {item.wordTranslations.map((seg, segIdx) => {
+                          let hasMistake = false;
+                          for (let wIdx = seg.startWordIndex; wIdx <= seg.endWordIndex; wIdx++) {
+                            if (itemMissedWords.has(wIdx)) {
+                              hasMistake = true;
+                              break;
+                            }
+                          }
+
+                          return (
+                            <Fragment key={`${item.ayahNumber}-${seg.startWordIndex}-${segIdx}`}>
+                              {segIdx > 0 && ' '}
+                              <Text
+                                style={
+                                  hasMistake
+                                    ? {
+                                        fontWeight: '700',
+                                        color: theme.error,
+                                        backgroundColor: theme.errorSoft,
+                                      }
+                                    : undefined
+                                }>
+                                {seg.text}
+                              </Text>
+                            </Fragment>
+                          );
+                        })}
+                      </Text>
+                    )}
+                  </View>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
 
         <View
           style={[
@@ -634,6 +766,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     fontStyle: 'italic',
+    textAlign: 'left',
+    writingDirection: 'ltr',
+  },
+  completedAyahsBox: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    maxHeight: 220,
+    overflow: 'hidden',
+  },
+  completedAyahsList: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  completedAyahRow: {
+    gap: 6,
+  },
+  completedArabic: {
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+  completedTranslationText: {
+    fontSize: 12.5,
+    lineHeight: 19,
     textAlign: 'left',
     writingDirection: 'ltr',
   },
