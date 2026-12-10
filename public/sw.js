@@ -1,4 +1,4 @@
-const CACHE_NAME = 'perfect-ayah-cache-v5';
+const CACHE_NAME = 'perfect-ayah-cache-v6';
 const PRECACHE_URLS = [
   '/manifest.json',
   '/favicon.png',
@@ -39,8 +39,30 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (/\.(onnx|wasm|bin)(\?|$)/i.test(url.pathname)) return;
 
-  // Cache-first for Quran text files, recitation metadata, fonts, and bundled assets
+  // Always revalidate HTML navigations; fetch via URL string to avoid navigate-Request TypeError.
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request.url, { cache: 'no-cache', credentials: 'same-origin' })
+        .then((response) => {
+          if (response && response.status === 200 && response.type === 'basic') {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(url.pathname, clone));
+          }
+          return response;
+        })
+        .catch(() =>
+          caches
+            .match(url.pathname)
+            .then((cached) => cached || caches.match(event.request, { ignoreSearch: true }))
+            .then((cached) => cached || caches.match('/'))
+        )
+    );
+    return;
+  }
+
+  // Cache-first for immutable hashed bundles, Quran text files, recitation metadata, fonts, and bundled assets
   if (
+    url.pathname.startsWith('/_expo/static/') ||
     url.pathname.startsWith('/quran-text/') ||
     url.pathname.startsWith('/recitations/') ||
     url.pathname.startsWith('/fonts/') ||
@@ -50,7 +72,7 @@ self.addEventListener('fetch', (event) => {
       caches.match(event.request).then((cached) => {
         if (cached) return cached;
         return fetch(event.request).then((response) => {
-          if (response && response.status === 200) {
+          if (response && response.status === 200 && response.type === 'basic') {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
           }
@@ -61,13 +83,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first with cache fallback for HTML, JS, CSS, and runtime bundles
+  // Network-first with cache fallback for runtime bundles, manifest, and icons
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request.url, { cache: 'no-cache', credentials: 'same-origin' })
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        if (response && !response.ok && response.status >= 500) {
+          return caches.match(event.request).then((cached) => cached || response);
         }
         return response;
       })

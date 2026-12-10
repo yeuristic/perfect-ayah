@@ -25,12 +25,22 @@ html {
   scroll-behavior: smooth;
 }
 
+html,
+body {
+  background-color: #FAF7F2;
+}
+
 ::selection {
   background-color: rgba(15, 76, 58, 0.16);
   color: #0f4c3a;
 }
 
 @media (prefers-color-scheme: dark) {
+  html,
+  body {
+    background-color: #0B1310;
+  }
+
   ::selection {
     background-color: rgba(217, 169, 78, 0.25);
     color: #f5f1e8;
