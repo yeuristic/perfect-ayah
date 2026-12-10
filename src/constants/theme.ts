@@ -64,7 +64,8 @@ export const Fonts = Platform.select({
     rounded: 'ui-rounded',
     mono: 'ui-monospace',
     arabic: 'GeezaPro',
-    uthmani: 'UthmanicHafs',
+    uthmani: 'UthmanicHafsQF',
+    uthmaniFallback: 'UthmanicHafs',
   },
   web: {
     sans: 'var(--font-display)',
@@ -73,6 +74,7 @@ export const Fonts = Platform.select({
     mono: 'var(--font-mono)',
     arabic: 'var(--font-arabic)',
     uthmani: 'var(--font-uthmani)',
+    uthmaniFallback: 'var(--font-uthmani-fallback)',
   },
   default: {
     sans: 'sans-serif',
@@ -80,9 +82,14 @@ export const Fonts = Platform.select({
     rounded: 'sans-serif',
     mono: 'monospace',
     arabic: 'serif',
-    uthmani: 'UthmanicHafs',
+    uthmani: 'UthmanicHafsQF',
+    uthmaniFallback: 'UthmanicHafs',
   },
 });
+
+export function getUthmaniFontFamily(source?: 'qf' | 'static'): string {
+  return source === 'static' ? Fonts.uthmaniFallback : Fonts.uthmani;
+}
 
 export const Spacing = {
   half: 2,

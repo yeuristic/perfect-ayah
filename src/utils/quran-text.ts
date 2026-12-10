@@ -24,9 +24,12 @@ export interface WordTranslationSegment {
   text: string;
 }
 
+export type QuranTextSource = 'qf' | 'static';
+
 export interface UthmaniAyah {
   surah: number;
   ayah: number;
+  source: QuranTextSource;
   rawText: string;
   words: UthmaniWord[];
   wordTranslations?: WordTranslationSegment[];
@@ -46,6 +49,7 @@ export interface QfSurahVerseItem {
 interface QfSurahResponse {
   surah: number;
   source?: string;
+  script?: string;
   verses: Array<{
     ayah: number;
     verseKey?: string;
@@ -68,6 +72,28 @@ const MERGED_TOKEN_SPLITS: Record<string, Record<string, [string, string]>> = {
 };
 
 const ARABIC_BASE_LETTER_RE = /[\u0621-\u063A\u0641-\u064A\u0671]/;
+
+const LEGACY_QF_TEXT_UTHMANI_CHAR_MAP: Record<string, string> = {
+  '\u06DF': '\u0652', // Small high rounded zero -> KFGQPC v18 rounded zero
+  '\u06E3': '\u06DC', // Small low seen -> KFGQPC v18 small seen
+  '\u06EB': '\u06EC', // Empty centre high stop -> KFGQPC v18 high stop
+  '\u08F0': '\u0657', // Open fathatan -> KFGQPC v18 open fathatan
+  '\u08F1': '\u065E', // Open dammatan -> KFGQPC v18 open dammatan
+  '\u08F2': '\u0656', // Open kasratan -> KFGQPC v18 open kasratan
+};
+
+const LEGACY_QF_TEXT_UTHMANI_RE = /[\u06DF\u06E3\u06EB\u08F0-\u08F2]/g;
+
+/**
+ * Rollout shim for workers still returning legacy `text_uthmani` instead of `text_qpc_hafs`
+ * so `UthmanicHafs1Ver18.ttf` does not render placeholder glyphs (`U+06EA` is natively supported).
+ */
+function shimLegacyTextUthmaniForV18(text: string): string {
+  return text.replace(
+    LEGACY_QF_TEXT_UTHMANI_RE,
+    (ch) => LEGACY_QF_TEXT_UTHMANI_CHAR_MAP[ch] ?? ch
+  );
+}
 
 const surahCache = new Map<number, UthmaniAyah[]>();
 const pendingSurahFetches = new Map<number, Promise<UthmaniAyah[]>>();
@@ -99,19 +125,23 @@ function buildWords(surahNumber: number, ayahNumber: number, tokens: string[]): 
 }
 
 /**
- * Parses Quran Foundation `text_uthmani` verses into Tilawa-aligned `UthmaniAyah[]`.
+ * Parses Quran Foundation `text_qpc_hafs` verses into Tilawa-aligned `UthmaniAyah[]`.
  * Standalone waqf/ornament tokens (e.g. ۖ, ۗ, ۚ, ۛ, ۜ, ۞, ۩) are preserved in `rawText`
  * for Mushaf display, and excluded from `words[]` so word indices align 1:1 with Tilawa.
  */
 export function parseQfSurahVerses(
   surahNumber: number,
-  verses: QfSurahVerseItem[]
+  verses: QfSurahVerseItem[],
+  options?: { legacyTextUthmani?: boolean }
 ): UthmaniAyah[] {
+  const legacyTextUthmani = options?.legacyTextUthmani ?? false;
+
   return verses
     .slice()
     .sort((a, b) => a.ayah - b.ayah)
     .map((verse) => {
-      const rawText = verse.textUthmani.trim();
+      const trimmed = verse.textUthmani.trim();
+      const rawText = legacyTextUthmani ? shimLegacyTextUthmaniForV18(trimmed) : trimmed;
       const wordTokens = rawText
         .split(/\s+/)
         .filter((token) => token.length > 0 && ARABIC_BASE_LETTER_RE.test(token));
@@ -143,6 +173,7 @@ export function parseQfSurahVerses(
       return {
         surah: surahNumber,
         ayah: verse.ayah,
+        source: 'qf' as const,
         rawText,
         words: buildWords(surahNumber, verse.ayah, wordTokens),
         wordTranslations,
@@ -174,6 +205,7 @@ function parseSurahText(surahNumber: number, rawText: string): UthmaniAyah[] {
     return {
       surah: surahNumber,
       ayah: ayahNumber,
+      source: 'static' as const,
       rawText: line,
       words: buildWords(surahNumber, ayahNumber, normalizedTokens),
     };
@@ -215,7 +247,7 @@ export async function loadSurahAyahs(surahNumber: number): Promise<UthmaniAyah[]
   if (existingPromise) return existingPromise;
 
   const fetchPromise = (async (): Promise<UthmaniAyah[]> => {
-    const storageKey = `${QF_CACHE_PREFIX}surah_v2:${surahNumber}`;
+    const storageKey = `${QF_CACHE_PREFIX}surah_v3:${surahNumber}`;
     const cachedQfVerses = await readTimedCache<QfSurahVerseItem[]>(storageKey);
     if (isValidQfVerseList(cachedQfVerses)) {
       const parsed = parseQfSurahVerses(surahNumber, cachedQfVerses);
@@ -236,8 +268,13 @@ export async function loadSurahAyahs(surahNumber: number): Promise<UthmaniAyah[]
               ? { wordTranslations: v.wordTranslations }
               : {}),
           }));
-          await writeTimedCache(storageKey, compactVerses);
-          const parsed = parseQfSurahVerses(surahNumber, compactVerses);
+          const isQpcHafs = data?.script === 'qpc_hafs';
+          if (isQpcHafs) {
+            await writeTimedCache(storageKey, compactVerses);
+          }
+          const parsed = parseQfSurahVerses(surahNumber, compactVerses, {
+            legacyTextUthmani: !isQpcHafs,
+          });
           surahCache.set(surahNumber, parsed);
           return parsed;
         }

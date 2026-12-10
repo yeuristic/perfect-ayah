@@ -5,7 +5,7 @@ import {
   renderReviewedAyahText,
   type VerifiedAyahRecord,
 } from '@/components/verify/ayah-complete-card';
-import { Fonts, Radii, Spacing } from '@/constants/theme';
+import { Fonts, getUthmaniFontFamily, Radii, Spacing } from '@/constants/theme';
 import { toArabicIndicNumber } from '@/data/surah-catalog';
 import { useTheme } from '@/hooks/use-theme';
 import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-settings';
@@ -193,7 +193,7 @@ export function SessionSummary({
                   styles.reviewArabic,
                   {
                     color: theme.text,
-                    fontFamily: Fonts.uthmani,
+                    fontFamily: getUthmaniFontFamily(rec.textSource),
                     fontSize: Math.round(24 * fontMultiplier),
                     lineHeight: Math.round(46 * fontMultiplier),
                   },

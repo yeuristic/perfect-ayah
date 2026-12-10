@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Fragment, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { Fonts, Radii, Spacing } from '@/constants/theme';
+import { Fonts, getUthmaniFontFamily, Radii, Spacing } from '@/constants/theme';
 import { getQariById, QARI_CATALOG, type QariId } from '@/data/reciters';
 import { toArabicIndicNumber } from '@/data/surah-catalog';
 import { useTheme } from '@/hooks/use-theme';
@@ -16,7 +16,7 @@ import type { RecitationPlaybackStatus } from '@/services/recitation/types';
 import type { LoadProgress, TrackerState } from '@/services/tilawa/types';
 import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-settings';
 import type { MaskedTextSegment } from '@/utils/letter-quiz';
-import type { WordTranslationSegment } from '@/utils/quran-text';
+import type { QuranTextSource, WordTranslationSegment } from '@/utils/quran-text';
 
 export type PreviousAyahItem = {
   ayahNumber: number;
@@ -34,6 +34,7 @@ type VoiceCheckStepProps = {
   ayahWords?: Record<number, string[]>;
   ayahMaskedWords?: Record<number, MaskedTextSegment[][]>;
   ayahWordTranslations?: Record<number, WordTranslationSegment[]>;
+  textSource?: QuranTextSource;
   previousAyahs: PreviousAyahItem[];
   verifiedAyahCount: number;
   selectedQari: QariId;
@@ -90,6 +91,7 @@ export function VoiceCheckStep({
   ayahWords,
   ayahMaskedWords,
   ayahWordTranslations,
+  textSource,
   previousAyahs,
   verifiedAyahCount,
   selectedQari,
@@ -134,6 +136,7 @@ export function VoiceCheckStep({
   }, [surahNumber, ayahNumber, showPreviousAyahCueByDefault]);
 
   const fontMultiplier = getArabicFontMultiplier(arabicFontScale);
+  const uthmaniFont = getUthmaniFontFamily(textSource);
   const cueFontSize = Math.round(22 * fontMultiplier);
   const cueLineHeight = Math.round(42 * fontMultiplier);
   const liveArabicFontSize = Math.round(24 * fontMultiplier);
@@ -393,7 +396,7 @@ export function VoiceCheckStep({
                         styles.cueArabic,
                         {
                           color: theme.textSecondary,
-                          fontFamily: Fonts.uthmani,
+                          fontFamily: uthmaniFont,
                           fontSize: cueFontSize,
                           lineHeight: cueLineHeight,
                         },
@@ -491,7 +494,7 @@ export function VoiceCheckStep({
                             styles.liveArabic,
                             {
                               color: theme.text,
-                              fontFamily: Fonts.uthmani,
+                              fontFamily: uthmaniFont,
                               fontSize: liveArabicFontSize,
                               lineHeight: liveArabicLineHeight,
                             },
@@ -514,7 +517,7 @@ export function VoiceCheckStep({
                                 styles.ayahDoneGlyph,
                                 {
                                   color: theme.primary,
-                                  fontFamily: Fonts.uthmani,
+                                  fontFamily: uthmaniFont,
                                   fontSize: ayahMarkFontSize,
                                 },
                               ]}>
@@ -528,7 +531,7 @@ export function VoiceCheckStep({
                             styles.liveArabic,
                             {
                               color: theme.text,
-                              fontFamily: Fonts.uthmani,
+                              fontFamily: uthmaniFont,
                               fontSize: liveArabicFontSize,
                               lineHeight: liveArabicLineHeight,
                             },
@@ -563,7 +566,7 @@ export function VoiceCheckStep({
                                 styles.ayahDoneGlyph,
                                 {
                                   color: theme.primary,
-                                  fontFamily: Fonts.uthmani,
+                                  fontFamily: uthmaniFont,
                                   fontSize: ayahMarkFontSize,
                                 },
                               ]}>
@@ -597,7 +600,7 @@ export function VoiceCheckStep({
                                 styles.ayahDoneGlyph,
                                 {
                                   color: theme.primary,
-                                  fontFamily: Fonts.uthmani,
+                                  fontFamily: uthmaniFont,
                                   fontSize: ayahMarkFontSize,
                                 },
                               ]}>

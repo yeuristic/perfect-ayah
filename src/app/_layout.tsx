@@ -123,10 +123,15 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useFonts({
-    UthmanicHafs: require('@/assets/fonts/uthmanic_hafs_ver12.otf'),
-    ...Ionicons.font,
-  });
+  const [fontsLoaded, fontError] = useFonts(
+    Platform.OS === 'web'
+      ? { ...Ionicons.font }
+      : {
+          UthmanicHafs: require('@/assets/fonts/uthmanic_hafs_ver12.otf'),
+          UthmanicHafsQF: require('@/assets/fonts/UthmanicHafs1Ver18.ttf'),
+          ...Ionicons.font,
+        }
+  );
 
   useEffect(() => {
     if (fontsLoaded || fontError) {

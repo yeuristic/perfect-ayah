@@ -3,17 +3,19 @@ import { Fragment } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { AyahLetterLogEntry } from '@/components/verify/letter-quiz-step';
-import { Fonts, Radii, Spacing } from '@/constants/theme';
+import { Fonts, getUthmaniFontFamily, Radii, Spacing } from '@/constants/theme';
 import { toArabicIndicNumber } from '@/data/surah-catalog';
 import { useResponsiveWidth } from '@/hooks/use-responsive-width';
 import { useTheme } from '@/hooks/use-theme';
 import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-settings';
+import type { QuranTextSource } from '@/utils/quran-text';
 
 export type VerifiedAyahRecord = {
   surahNumber: number;
   surahName: string;
   ayahNumber: number;
   ayahText: string;
+  textSource?: QuranTextSource;
   voiceVerified: boolean;
   voiceMistakeCount?: number;
   letterVerificationSkipped?: boolean;
@@ -121,7 +123,7 @@ export function AyahCompleteCard({
               styles.ayahArabic,
               {
                 color: theme.text,
-                fontFamily: Fonts.uthmani,
+                fontFamily: getUthmaniFontFamily(record.textSource),
                 fontSize: Math.round((isCompact ? 24 : 28) * fontMultiplier),
                 lineHeight: Math.round((isCompact ? 48 : 56) * fontMultiplier),
               },

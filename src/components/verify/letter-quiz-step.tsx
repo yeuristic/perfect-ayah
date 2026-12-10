@@ -2,13 +2,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { Fragment, type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Fonts, Radii, Spacing } from '@/constants/theme';
+import { Fonts, getUthmaniFontFamily, Radii, Spacing } from '@/constants/theme';
 import { toArabicIndicNumber } from '@/data/surah-catalog';
 import { useResponsiveWidth } from '@/hooks/use-responsive-width';
 import { useTheme } from '@/hooks/use-theme';
 import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-settings';
 import type { AyahLetterQuestion } from '@/utils/letter-quiz';
-import type { WordTranslationSegment } from '@/utils/quran-text';
+import type { QuranTextSource, WordTranslationSegment } from '@/utils/quran-text';
 
 export type AyahLetterLogEntry = {
   question: AyahLetterQuestion;
@@ -19,6 +19,7 @@ export type AyahLetterLogEntry = {
 export type CompletedLetterQuizAyah = {
   ayahNumber: number;
   ayahText: string;
+  textSource?: QuranTextSource;
   logs: AyahLetterLogEntry[];
   wordTranslations?: WordTranslationSegment[];
 };
@@ -27,6 +28,7 @@ type LetterQuizStepProps = {
   surahName: string;
   ayahNumber: number;
   ayahText: string;
+  textSource?: QuranTextSource;
   totalWords?: number;
   wordTranslations?: WordTranslationSegment[];
   completedAyahs?: CompletedLetterQuizAyah[];
@@ -45,6 +47,7 @@ export function LetterQuizStep({
   surahName,
   ayahNumber,
   ayahText,
+  textSource,
   totalWords,
   wordTranslations,
   completedAyahs = [],
@@ -62,6 +65,7 @@ export function LetterQuizStep({
   const width = useResponsiveWidth();
   const isCompact = width < 480;
   const fontMultiplier = getArabicFontMultiplier(arabicFontScale);
+  const uthmaniFont = getUthmaniFontFamily(textSource);
 
   const [questionIndex, setQuestionIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
@@ -322,7 +326,7 @@ export function LetterQuizStep({
                         styles.completedArabic,
                         {
                           color: theme.textSecondary,
-                          fontFamily: Fonts.uthmani,
+                          fontFamily: getUthmaniFontFamily(item.textSource ?? textSource),
                           fontSize: Math.round((isCompact ? 20 : 23) * fontMultiplier),
                           lineHeight: Math.round((isCompact ? 38 : 44) * fontMultiplier),
                         },
@@ -385,7 +389,7 @@ export function LetterQuizStep({
               styles.mushafArabic,
               {
                 color: theme.text,
-                fontFamily: Fonts.uthmani,
+                fontFamily: uthmaniFont,
                 fontSize: Math.round((isCompact ? 26 : 30) * fontMultiplier),
                 lineHeight: Math.round((isCompact ? 50 : 58) * fontMultiplier),
               },
@@ -505,7 +509,7 @@ export function LetterQuizStep({
               <Text
                 style={[
                   styles.optionGlyph,
-                  { color: textColor, fontFamily: Fonts.uthmani },
+                  { color: textColor, fontFamily: uthmaniFont },
                 ]}>
                 {option}
               </Text>
@@ -545,7 +549,7 @@ export function LetterQuizStep({
                 Correct letter:{' '}
                 <Text
                   style={{
-                    fontFamily: Fonts.uthmani,
+                    fontFamily: uthmaniFont,
                     fontSize: 24,
                     color: theme.success,
                     fontWeight: '700',

@@ -52,6 +52,7 @@ import {
 } from '@/utils/letter-quiz';
 import {
   loadSurahAyahs,
+  type QuranTextSource,
   type UthmaniAyah,
   type WordTranslationSegment,
 } from '@/utils/quran-text';
@@ -115,6 +116,7 @@ type ActiveAyahContext = {
   surahTotalVerses: number;
   ayahNumber: number;
   ayahText: string;
+  textSource: QuranTextSource;
   totalWords: number;
   wordBaseLengths: number[];
   ayahWordCounts: Record<number, number>;
@@ -173,6 +175,7 @@ function buildAyahContext(
     surahTotalVerses: ayahs.length,
     ayahNumber: ayahNum,
     ayahText: target.rawText,
+    textSource: target.source,
     totalWords: target.words.length,
     wordBaseLengths: ayahWordBaseLengths[ayahNum] ?? computeWordBaseLengths(target.words),
     ayahWordCounts,
@@ -249,6 +252,7 @@ export default function VerifyScreen() {
               byAyah.set(rec.ayahNumber, {
                 ayahNumber: rec.ayahNumber,
                 ayahText: rec.ayahText,
+                textSource: rec.textSource,
                 logs: rec.logs,
                 wordTranslations: activeAyah.ayahWordTranslations?.[rec.ayahNumber],
               });
@@ -290,6 +294,7 @@ export default function VerifyScreen() {
               byAyah.set(rec.ayahNumber, {
                 ayahNumber: rec.ayahNumber,
                 ayahText: rec.ayahText,
+                textSource: rec.textSource,
                 logs: rec.logs,
                 wordTranslations: activeAyah.ayahWordTranslations?.[rec.ayahNumber],
               });
@@ -350,6 +355,7 @@ export default function VerifyScreen() {
               byAyah.set(rec.ayahNumber, {
                 ayahNumber: rec.ayahNumber,
                 ayahText: rec.ayahText,
+                textSource: rec.textSource,
                 logs: rec.logs,
                 wordTranslations: activeAyah.ayahWordTranslations?.[rec.ayahNumber],
               });
@@ -800,6 +806,7 @@ export default function VerifyScreen() {
               surahName: ctx.surahName,
               ayahNumber: ctx.ayahNumber,
               ayahText: ctx.ayahText,
+              textSource: ctx.textSource,
               voiceVerified: ctx.voiceVerified,
               voiceMistakeCount: ctx.voiceMistakeCount,
               letterVerificationSkipped: settings.skipLetterVerification && ctx.questions.length > 0,
@@ -848,6 +855,7 @@ export default function VerifyScreen() {
         surahName: activeAyah.surahName,
         ayahNumber: activeAyah.ayahNumber,
         ayahText: activeAyah.ayahText,
+        textSource: activeAyah.textSource,
         voiceVerified: false,
         voiceMistakeCount: 0,
         logs: [],
@@ -866,6 +874,7 @@ export default function VerifyScreen() {
       surahName: activeAyah.surahName,
       ayahNumber: activeAyah.ayahNumber,
       ayahText: activeAyah.ayahText,
+      textSource: activeAyah.textSource,
       voiceVerified: activeAyah.voiceVerified,
       voiceMistakeCount: activeAyah.voiceMistakeCount,
       logs,
@@ -1011,6 +1020,7 @@ export default function VerifyScreen() {
               byAyah.set(rec.ayahNumber, {
                 ayahNumber: rec.ayahNumber,
                 ayahText: rec.ayahText,
+                textSource: rec.textSource,
                 logs: rec.logs,
                 wordTranslations: activeAyah.ayahWordTranslations?.[rec.ayahNumber],
               });
@@ -1210,6 +1220,7 @@ export default function VerifyScreen() {
                     ayahWords={activeAyah.ayahWords}
                     ayahMaskedWords={activeAyah.ayahMaskedWords}
                     ayahWordTranslations={activeAyah.ayahWordTranslations}
+                    textSource={activeAyah.textSource}
                     previousAyahs={activeAyah.previousAyahs}
                     verifiedAyahCount={records.length}
                     selectedQari={settings.defaultQari}
@@ -1275,6 +1286,7 @@ export default function VerifyScreen() {
                     surahName={activeAyah.surahName}
                     ayahNumber={activeAyah.ayahNumber}
                     ayahText={activeAyah.ayahText}
+                    textSource={activeAyah.textSource}
                     totalWords={activeAyah.totalWords}
                     wordTranslations={activeAyah.wordTranslations}
                     completedAyahs={completedLetterAyahs}

@@ -38,6 +38,12 @@ const HARAKAT_CHARS = new Set([
   'ۣ',
   'ۜ',
   'ۭ',
+  '\u065C',
+  '\u06E4',
+  '\u06E8',
+  '\u06EA',
+  '\u06EB',
+  '\u06EC',
 ]);
 
 const PRIMARY_VOWEL_CHARS = new Set([
@@ -126,8 +132,9 @@ function isNonBaseClusterChar(char: string | undefined): boolean {
 }
 
 /**
- * Consumes trailing combining marks for a base Arabic letter, plus `ـٰ` (tatweel + dagger alif)
- * when part of that letter's orthography (e.g. ٱلْعَـٰلَمِينَ), without swallowing `ـٔ` (independent hamza).
+ * Consumes trailing combining marks for a base Arabic letter, plus `ـٰ` (tatweel + dagger alif,
+ * e.g. ٱلْعَـٰلَمِينَ) or `ـَ` (tatweel + vowel, e.g. كـَلَّا in text_qpc_hafs),
+ * without swallowing `ـٔ` (independent hamza) or `ـۧ` / `ـۨ`.
  */
 function consumeHarakatCluster(text: string, startIdx: number): string {
   let harakatSequence = '';
@@ -138,8 +145,11 @@ function consumeHarakatCluster(text: string, startIdx: number): string {
     if (isHarakah(ch)) {
       harakatSequence += ch;
       idx++;
-    } else if (ch === '\u0640' && text[idx + 1] === '\u0670') {
-      harakatSequence += '\u0640\u0670';
+    } else if (
+      ch === '\u0640' &&
+      (text[idx + 1] === '\u0670' || PRIMARY_VOWEL_CHARS.has(text[idx + 1] ?? ''))
+    ) {
+      harakatSequence += ch + text[idx + 1]!;
       idx += 2;
     } else {
       break;
