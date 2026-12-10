@@ -46,7 +46,11 @@ import {
   type AyahLetterQuestion,
   type MaskedTextSegment,
 } from '@/utils/letter-quiz';
-import { loadSurahAyahs, type UthmaniAyah } from '@/utils/quran-text';
+import {
+  loadSurahAyahs,
+  type UthmaniAyah,
+  type WordTranslationSegment,
+} from '@/utils/quran-text';
 import {
   clearVerifySession,
   loadVerifySession,
@@ -112,6 +116,8 @@ type ActiveAyahContext = {
   ayahWordCounts: Record<number, number>;
   ayahWordBaseLengths: Record<number, number[]>;
   ayahMaskedWords: Record<number, MaskedTextSegment[][]>;
+  wordTranslations?: WordTranslationSegment[];
+  ayahWordTranslations?: Record<number, WordTranslationSegment[]>;
   previousAyahs: PreviousAyahCue[];
   questions: AyahLetterQuestion[];
   voiceVerified: boolean;
@@ -141,11 +147,15 @@ function buildAyahContext(
   const ayahWordCounts: Record<number, number> = {};
   const ayahWordBaseLengths: Record<number, number[]> = {};
   const ayahMaskedWords: Record<number, MaskedTextSegment[][]> = {};
+  const ayahWordTranslations: Record<number, WordTranslationSegment[]> = {};
   for (let i = ayahNum - 1; i < ayahs.length; i++) {
     const item = ayahs[i]!;
     ayahWordCounts[item.ayah] = item.words.length;
     ayahWordBaseLengths[item.ayah] = computeWordBaseLengths(item.words);
     ayahMaskedWords[item.ayah] = item.words.map((w) => maskWordConfusedLetters(w.text));
+    if (item.wordTranslations && item.wordTranslations.length > 0) {
+      ayahWordTranslations[item.ayah] = item.wordTranslations;
+    }
   }
 
   return {
@@ -159,6 +169,9 @@ function buildAyahContext(
     ayahWordCounts,
     ayahWordBaseLengths,
     ayahMaskedWords,
+    wordTranslations: target.wordTranslations,
+    ayahWordTranslations:
+      Object.keys(ayahWordTranslations).length > 0 ? ayahWordTranslations : undefined,
     previousAyahs,
     questions,
     voiceVerified,
@@ -1100,6 +1113,7 @@ export default function VerifyScreen() {
                     wordBaseLengths={activeAyah.wordBaseLengths}
                     ayahWordBaseLengths={activeAyah.ayahWordBaseLengths}
                     ayahMaskedWords={activeAyah.ayahMaskedWords}
+                    ayahWordTranslations={activeAyah.ayahWordTranslations}
                     previousAyahs={activeAyah.previousAyahs}
                     verifiedAyahCount={records.length}
                     selectedQari={settings.defaultQari}
@@ -1161,6 +1175,8 @@ export default function VerifyScreen() {
                     surahName={activeAyah.surahName}
                     ayahNumber={activeAyah.ayahNumber}
                     ayahText={activeAyah.ayahText}
+                    totalWords={activeAyah.totalWords}
+                    wordTranslations={activeAyah.wordTranslations}
                     questions={activeAyah.questions}
                     voiceVerified={activeAyah.voiceVerified}
                     voiceMistakeCount={activeAyah.voiceMistakeCount}

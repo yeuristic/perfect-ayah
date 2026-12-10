@@ -209,21 +209,59 @@ async function fetchQfJson(env, path, scope) {
   throw err;
 }
 
+const ARABIC_BASE_LETTER_RE = /[\u0621-\u063A\u0641-\u064A\u0671]/;
+
+function countArabicWordTokens(text) {
+  const count = String(text ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter((token) => token.length > 0 && ARABIC_BASE_LETTER_RE.test(token)).length;
+  return count > 0 ? count : 1;
+}
+
 async function handleGetSurahText(env, surahNumber) {
-  const data = await fetchQfJson(
+  const baseQuery = `language=en&words=true&word_fields=text_uthmani&fields=text_uthmani&per_page=50`;
+  const firstPage = await fetchQfJson(
     env,
-    `/content/api/v4/quran/verses/uthmani?chapter_number=${surahNumber}`,
+    `/content/api/v4/verses/by_chapter/${surahNumber}?${baseQuery}&page=1`,
     'content.quran.read'
   );
 
-  const rawVerses = Array.isArray(data?.verses) ? data.verses : [];
+  let rawVerses = Array.isArray(firstPage?.verses) ? firstPage.verses : [];
+  const totalPages = Number(firstPage?.pagination?.total_pages) || 1;
+  if (totalPages > 1) {
+    const restPages = await Promise.all(
+      Array.from({ length: totalPages - 1 }, (_, i) => i + 2).map((page) =>
+        fetchQfJson(
+          env,
+          `/content/api/v4/verses/by_chapter/${surahNumber}?${baseQuery}&page=${page}`,
+          'content.quran.read'
+        )
+      )
+    );
+    for (const pageData of restPages) {
+      if (Array.isArray(pageData?.verses)) {
+        rawVerses = rawVerses.concat(pageData.verses);
+      }
+    }
+  }
+
   const verses = rawVerses
     .map((v) => {
       const verseKey = String(v?.verse_key ?? '');
       const parts = verseKey.split(':');
       const ayah = Number(parts[1]);
       const textUthmani = String(v?.text_uthmani ?? '').trim();
-      return { ayah, verseKey, textUthmani };
+      const wordTranslations = Array.isArray(v?.words)
+        ? v.words
+            .filter((w) => w?.char_type_name === 'word')
+            .map((w) => {
+              const text = String(w?.translation?.text ?? '').trim();
+              const span = countArabicWordTokens(w?.text_uthmani ?? w?.text);
+              return span > 1 ? { text, span } : { text };
+            })
+        : [];
+      return { ayah, verseKey, textUthmani, wordTranslations };
     })
     .filter((v) => Number.isInteger(v.ayah) && v.ayah >= 1 && v.textUthmani.length > 0)
     .sort((a, b) => a.ayah - b.ayah);
@@ -348,7 +386,11 @@ export default {
     }
 
     const cache = typeof caches !== 'undefined' ? caches.default : null;
-    const cacheKey = new Request(url.toString(), { method: 'GET' });
+    const cacheUrl = new URL(url.toString());
+    if (surahMatch) {
+      cacheUrl.searchParams.set('cache_v', '2');
+    }
+    const cacheKey = new Request(cacheUrl.toString(), { method: 'GET' });
     if (cache) {
       const cachedRes = await cache.match(cacheKey);
       if (cachedRes) {

@@ -16,6 +16,7 @@ import type { RecitationPlaybackStatus } from '@/services/recitation/types';
 import type { LoadProgress, TrackerState } from '@/services/tilawa/types';
 import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-settings';
 import type { MaskedTextSegment } from '@/utils/letter-quiz';
+import type { WordTranslationSegment } from '@/utils/quran-text';
 
 export type PreviousAyahItem = {
   ayahNumber: number;
@@ -31,6 +32,7 @@ type VoiceCheckStepProps = {
   wordBaseLengths?: number[];
   ayahWordBaseLengths?: Record<number, number[]>;
   ayahMaskedWords?: Record<number, MaskedTextSegment[][]>;
+  ayahWordTranslations?: Record<number, WordTranslationSegment[]>;
   previousAyahs: PreviousAyahItem[];
   verifiedAyahCount: number;
   selectedQari: QariId;
@@ -83,6 +85,7 @@ export function VoiceCheckStep({
   wordBaseLengths,
   ayahWordBaseLengths,
   ayahMaskedWords,
+  ayahWordTranslations,
   previousAyahs,
   verifiedAyahCount,
   selectedQari,
@@ -449,6 +452,16 @@ export function VoiceCheckStep({
                     (item.ayahNumber === ayahNumber ? wordBaseLengths : undefined);
                   const isRowComplete = detectedInRow >= item.totalWords;
                   const rowMaskedWords = ayahMaskedWords?.[item.ayahNumber];
+                  const rowTranslations = ayahWordTranslations?.[item.ayahNumber];
+                  const revealedTranslations =
+                    rowTranslations?.filter((seg) => seg.endWordIndex < detectedInRow) ?? [];
+                  const hasHighlightedTranslation = revealedTranslations.some((seg) => {
+                    if (!rowMaskedWords) return false;
+                    for (let wIdx = seg.startWordIndex; wIdx <= seg.endWordIndex; wIdx++) {
+                      if (rowMaskedWords[wIdx]?.some((s) => s.isBlank)) return true;
+                    }
+                    return false;
+                  });
 
                   return (
                     <View
@@ -550,6 +563,69 @@ export function VoiceCheckStep({
                                 },
                               ]}>
                               {`\u200F﴿${toArabicIndicNumber(item.ayahNumber)}﴾\u200F`}
+                            </Text>
+                          )}
+                        </View>
+                      )}
+                      {revealedTranslations.length > 0 && (
+                        <View
+                          style={[
+                            styles.wordTranslationWrap,
+                            { borderTopColor: theme.border },
+                          ]}>
+                          <Text
+                            style={[
+                              styles.wordTranslationText,
+                              { color: theme.textSecondary, fontFamily: Fonts.sans },
+                            ]}>
+                            {revealedTranslations.map((seg, segIdx) => {
+                              let hasConfusedLetter = false;
+                              if (rowMaskedWords) {
+                                for (
+                                  let wIdx = seg.startWordIndex;
+                                  wIdx <= seg.endWordIndex;
+                                  wIdx++
+                                ) {
+                                  if (rowMaskedWords[wIdx]?.some((s) => s.isBlank)) {
+                                    hasConfusedLetter = true;
+                                    break;
+                                  }
+                                }
+                              }
+                              const isLatestPhrase =
+                                isLastRow && !isRowComplete && seg.endWordIndex === detectedInRow - 1;
+
+                              return (
+                                <Fragment key={`${seg.startWordIndex}-${segIdx}`}>
+                                  {segIdx > 0 && ' '}
+                                  <Text
+                                    style={
+                                      hasConfusedLetter
+                                        ? {
+                                            fontWeight: '700',
+                                            color: theme.accent,
+                                            backgroundColor: theme.accentSoft,
+                                          }
+                                        : isLatestPhrase
+                                          ? {
+                                              fontWeight: '600',
+                                              color: theme.text,
+                                            }
+                                          : undefined
+                                    }>
+                                    {seg.text}
+                                  </Text>
+                                </Fragment>
+                              );
+                            })}
+                          </Text>
+                          {hasHighlightedTranslation && (
+                            <Text
+                              style={[
+                                styles.wordTranslationNote,
+                                { color: theme.textMuted, fontFamily: Fonts.sans },
+                              ]}>
+                              Highlighted words contain similar-sounding letters
                             </Text>
                           )}
                         </View>
@@ -1180,5 +1256,24 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.8,
+  },
+  wordTranslationWrap: {
+    width: '100%',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 8,
+    marginTop: 8,
+    gap: 4,
+  },
+  wordTranslationText: {
+    fontSize: 13.5,
+    lineHeight: 22,
+    textAlign: 'left',
+    writingDirection: 'ltr',
+  },
+  wordTranslationNote: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    textAlign: 'left',
+    writingDirection: 'ltr',
   },
 });

@@ -15,16 +15,32 @@ export interface UthmaniWord {
   key: string;
 }
 
+export interface WordTranslationSegment {
+  /** 0-based inclusive start word index in UthmaniAyah.words */
+  startWordIndex: number;
+  /** 0-based inclusive end word index in UthmaniAyah.words */
+  endWordIndex: number;
+  /** English word-by-word translation */
+  text: string;
+}
+
 export interface UthmaniAyah {
   surah: number;
   ayah: number;
   rawText: string;
   words: UthmaniWord[];
+  wordTranslations?: WordTranslationSegment[];
+}
+
+export interface QfWordTranslationItem {
+  text: string;
+  span?: number;
 }
 
 export interface QfSurahVerseItem {
   ayah: number;
   textUthmani: string;
+  wordTranslations?: QfWordTranslationItem[];
 }
 
 interface QfSurahResponse {
@@ -34,6 +50,7 @@ interface QfSurahResponse {
     ayah: number;
     verseKey?: string;
     textUthmani: string;
+    wordTranslations?: QfWordTranslationItem[];
   }>;
 }
 
@@ -99,11 +116,36 @@ export function parseQfSurahVerses(
         .split(/\s+/)
         .filter((token) => token.length > 0 && ARABIC_BASE_LETTER_RE.test(token));
 
+      let wordTranslations: WordTranslationSegment[] | undefined;
+      if (Array.isArray(verse.wordTranslations) && verse.wordTranslations.length > 0) {
+        const segments: WordTranslationSegment[] = [];
+        let cursor = 0;
+        for (const item of verse.wordTranslations) {
+          const span =
+            typeof item?.span === 'number' && Number.isInteger(item.span) && item.span > 1
+              ? item.span
+              : 1;
+          const text = typeof item?.text === 'string' ? item.text.trim() : '';
+          if (text.length > 0) {
+            segments.push({
+              startWordIndex: cursor,
+              endWordIndex: cursor + span - 1,
+              text,
+            });
+          }
+          cursor += span;
+        }
+        if (segments.length > 0) {
+          wordTranslations = segments;
+        }
+      }
+
       return {
         surah: surahNumber,
         ayah: verse.ayah,
         rawText,
         words: buildWords(surahNumber, verse.ayah, wordTokens),
+        wordTranslations,
       };
     });
 }
@@ -173,7 +215,7 @@ export async function loadSurahAyahs(surahNumber: number): Promise<UthmaniAyah[]
   if (existingPromise) return existingPromise;
 
   const fetchPromise = (async (): Promise<UthmaniAyah[]> => {
-    const storageKey = `${QF_CACHE_PREFIX}surah:${surahNumber}`;
+    const storageKey = `${QF_CACHE_PREFIX}surah_v2:${surahNumber}`;
     const cachedQfVerses = await readTimedCache<QfSurahVerseItem[]>(storageKey);
     if (isValidQfVerseList(cachedQfVerses)) {
       const parsed = parseQfSurahVerses(surahNumber, cachedQfVerses);
@@ -190,6 +232,9 @@ export async function loadSurahAyahs(surahNumber: number): Promise<UthmaniAyah[]
           const compactVerses: QfSurahVerseItem[] = data.verses.map((v) => ({
             ayah: v.ayah,
             textUthmani: v.textUthmani.trim(),
+            ...(Array.isArray(v.wordTranslations) && v.wordTranslations.length > 0
+              ? { wordTranslations: v.wordTranslations }
+              : {}),
           }));
           await writeTimedCache(storageKey, compactVerses);
           const parsed = parseQfSurahVerses(surahNumber, compactVerses);

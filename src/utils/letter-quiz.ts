@@ -3,12 +3,16 @@ export interface AyahLetterQuestion {
   surahNumber: number;
   surahName: string;
   ayahNumber: number;
+  /** 0-based word index within UthmaniAyah.words */
+  wordIndex: number;
   charIndexInAyah: number;
   fullAyahText: string;
   questionChar: string;
   options: string[];
   correctAnswer: string;
 }
+
+const ARABIC_BASE_LETTER_RE = /[\u0621-\u063A\u0641-\u064A\u0671]/;
 
 const HARAKAT_CHARS = new Set([
   'َ',
@@ -240,6 +244,27 @@ export function maskWordConfusedLetters(wordText: string): MaskedTextSegment[] {
   return segments;
 }
 
+function buildCharToWordIndexMap(ayahText: string): number[] {
+  const charToWordIndex = new Array<number>(ayahText.length).fill(0);
+  const tokenRe = /\S+/g;
+  let currentWordIndex = -1;
+  let match: RegExpExecArray | null;
+
+  while ((match = tokenRe.exec(ayahText)) !== null) {
+    const token = match[0];
+    if (ARABIC_BASE_LETTER_RE.test(token)) {
+      currentWordIndex++;
+    }
+    const assignedWordIndex = Math.max(0, currentWordIndex);
+    const end = match.index + token.length;
+    for (let pos = match.index; pos < end; pos++) {
+      charToWordIndex[pos] = assignedWordIndex;
+    }
+  }
+
+  return charToWordIndex;
+}
+
 export function generateAyahQuestions(
   surahNumber: number,
   surahName: string,
@@ -248,6 +273,8 @@ export function generateAyahQuestions(
 ): AyahLetterQuestion[] {
   const questions: AyahLetterQuestion[] = [];
   if (!ayahText) return questions;
+
+  const charToWordIndex = buildCharToWordIndexMap(ayahText);
 
   for (let i = 0; i < ayahText.length; i++) {
     const baseChar = ayahText[i];
@@ -268,6 +295,7 @@ export function generateAyahQuestions(
         surahNumber,
         surahName,
         ayahNumber,
+        wordIndex: charToWordIndex[i] ?? 0,
         charIndexInAyah: i,
         fullAyahText: ayahText,
         questionChar: correctAnswerSegment,

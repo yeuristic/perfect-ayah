@@ -8,6 +8,7 @@ import { useResponsiveWidth } from '@/hooks/use-responsive-width';
 import { useTheme } from '@/hooks/use-theme';
 import { getArabicFontMultiplier, type ArabicFontScale } from '@/utils/app-settings';
 import type { AyahLetterQuestion } from '@/utils/letter-quiz';
+import type { WordTranslationSegment } from '@/utils/quran-text';
 
 export type AyahLetterLogEntry = {
   question: AyahLetterQuestion;
@@ -19,6 +20,8 @@ type LetterQuizStepProps = {
   surahName: string;
   ayahNumber: number;
   ayahText: string;
+  totalWords?: number;
+  wordTranslations?: WordTranslationSegment[];
   questions: AyahLetterQuestion[];
   voiceVerified: boolean;
   voiceMistakeCount?: number;
@@ -34,6 +37,8 @@ export function LetterQuizStep({
   surahName,
   ayahNumber,
   ayahText,
+  totalWords,
+  wordTranslations,
   questions,
   voiceVerified,
   voiceMistakeCount = 0,
@@ -68,6 +73,27 @@ export function LetterQuizStep({
   if (!currentQuestion) {
     return null;
   }
+
+  const firstUnansweredWordIndex =
+    answerStatus === null
+      ? currentQuestion.wordIndex
+      : questionIndex + 1 < questions.length
+        ? questions[questionIndex + 1]!.wordIndex
+        : (totalWords ?? Number.MAX_SAFE_INTEGER);
+
+  const confusedWordIndices = new Set(questions.map((q) => q.wordIndex));
+  const missedWordIndices = new Set(
+    logs.filter((l) => !l.isCorrect).map((l) => l.question.wordIndex)
+  );
+  const revealedTranslationSegments = (wordTranslations ?? []).filter(
+    (seg) => seg.endWordIndex < firstUnansweredWordIndex
+  );
+  const hasHighlightedTranslation = revealedTranslationSegments.some((seg) => {
+    for (let wIdx = seg.startWordIndex; wIdx <= seg.endWordIndex; wIdx++) {
+      if (confusedWordIndices.has(wIdx)) return true;
+    }
+    return false;
+  });
 
   const advanceWithLogs = (nextLogs: AyahLetterLogEntry[]) => {
     if (autoAdvanceTimerRef.current) {
@@ -239,6 +265,74 @@ export function LetterQuizStep({
             </Text>
           </Text>
         </View>
+
+        {wordTranslations && wordTranslations.length > 0 && (
+          <View
+            style={[
+              styles.translationBox,
+              { backgroundColor: theme.surfaceTinted, borderColor: theme.border },
+            ]}>
+            {revealedTranslationSegments.length > 0 ? (
+              <>
+                <Text
+                  style={[
+                    styles.translationText,
+                    { color: theme.textSecondary, fontFamily: Fonts.sans },
+                  ]}>
+                  {revealedTranslationSegments.map((seg, segIdx) => {
+                    let hasConfused = false;
+                    let hasMistake = false;
+                    for (let wIdx = seg.startWordIndex; wIdx <= seg.endWordIndex; wIdx++) {
+                      if (confusedWordIndices.has(wIdx)) hasConfused = true;
+                      if (missedWordIndices.has(wIdx)) hasMistake = true;
+                    }
+
+                    return (
+                      <Fragment key={`${seg.startWordIndex}-${segIdx}`}>
+                        {segIdx > 0 && ' '}
+                        <Text
+                          style={
+                            hasConfused && hasMistake
+                              ? {
+                                  fontWeight: '700',
+                                  color: theme.error,
+                                  backgroundColor: theme.errorSoft,
+                                }
+                              : hasConfused
+                                ? {
+                                    fontWeight: '700',
+                                    color: theme.accent,
+                                    backgroundColor: theme.accentSoft,
+                                  }
+                                : undefined
+                          }>
+                          {seg.text}
+                        </Text>
+                      </Fragment>
+                    );
+                  })}
+                </Text>
+                {hasHighlightedTranslation && (
+                  <Text
+                    style={[
+                      styles.translationNote,
+                      { color: theme.textMuted, fontFamily: Fonts.sans },
+                    ]}>
+                    Highlighted words contain similar-sounding letters
+                  </Text>
+                )}
+              </>
+            ) : (
+              <Text
+                style={[
+                  styles.translationPlaceholder,
+                  { color: theme.textMuted, fontFamily: Fonts.sans },
+                ]}>
+                Meaning reveals word-by-word after you finish each word.
+              </Text>
+            )}
+          </View>
+        )}
 
         <Text style={[styles.instruction, { color: theme.textSecondary, fontFamily: Fonts.sans }]}>
           Tap the missing letter + harakah that fits the highlighted blank.
@@ -522,5 +616,31 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.8,
+  },
+  translationBox: {
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 4,
+  },
+  translationText: {
+    fontSize: 14,
+    lineHeight: 22,
+    textAlign: 'left',
+    writingDirection: 'ltr',
+  },
+  translationNote: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    textAlign: 'left',
+    writingDirection: 'ltr',
+  },
+  translationPlaceholder: {
+    fontSize: 13,
+    lineHeight: 19,
+    fontStyle: 'italic',
+    textAlign: 'left',
+    writingDirection: 'ltr',
   },
 });
