@@ -205,7 +205,6 @@ export default function LetterTestScreen() {
       const isSelected = selectedClusterKey === key;
       const isHarakahDependent = cluster.ruleType === 'harakah-dependent';
       const highlightColor = isHarakahDependent ? theme.accent : theme.primary;
-      const highlightBg = isHarakahDependent ? theme.accentSoft : theme.primarySoft;
 
       segments.push(
         <Text
@@ -213,8 +212,6 @@ export default function LetterTestScreen() {
           onPress={() => setSelectedClusterKey(isSelected ? null : key)}
           style={{
             color: highlightColor,
-            backgroundColor: highlightBg,
-            fontWeight: '700',
             textDecorationLine: isSelected ? 'underline' : 'none',
           }}>
           {cluster.segment}
