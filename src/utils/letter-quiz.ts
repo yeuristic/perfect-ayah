@@ -173,12 +173,39 @@ export type MaskedTextSegment = {
   isBlank: boolean;
 };
 
-function resolveConfusedLetterOptions(baseChar: string, harakatSequence: string): string[] | null {
+export type ConfusedLetterRuleType = 'harakah-dependent' | 'general';
+
+export interface AyahClusterInspection {
+  charIndexInAyah: number;
+  wordIndex: number;
+  baseChar: string;
+  normalizedBaseChar: string;
+  harakatSequence: string;
+  primaryHarakah: string;
+  segment: string;
+  ruleType: ConfusedLetterRuleType | null;
+  ruleLabel: string | null;
+  options: string[] | null;
+  isMatched: boolean;
+}
+
+interface ConfusedLetterMatchResult {
+  options: string[];
+  ruleType: ConfusedLetterRuleType;
+  ruleLabel: string;
+}
+
+function resolveConfusedLetterMatch(
+  baseChar: string,
+  harakatSequence: string
+): ConfusedLetterMatchResult | null {
   const correctAnswerSegment = baseChar + harakatSequence;
   const normalizedBaseChar = normalizeChar(baseChar);
   const primaryHarakah = extractPrimaryVowelHarakah(harakatSequence);
 
   let appliedRule = false;
+  let ruleType: ConfusedLetterRuleType | null = null;
+  let ruleLabel: string | null = null;
   const optionsSet = new Set<string>([correctAnswerSegment]);
 
   for (const rule of HARAKAH_DEPENDENT_SIMILAR_GROUPS) {
@@ -195,6 +222,8 @@ function resolveConfusedLetterOptions(baseChar: string, harakatSequence: string)
           }
         }
         appliedRule = true;
+        ruleType = 'harakah-dependent';
+        ruleLabel = `${rule.letters.join('/')} (${rule.harakat.join(' ')})`;
         break;
       }
     }
@@ -208,11 +237,58 @@ function resolveConfusedLetterOptions(baseChar: string, harakatSequence: string)
       }
     }
     appliedRule = true;
+    ruleType = 'general';
+    ruleLabel = similarGroup.join('/');
   }
 
-  if (!appliedRule) return null;
+  if (!appliedRule || !ruleType || !ruleLabel) return null;
   const finalOptions = Array.from(optionsSet);
-  return finalOptions.length >= 2 ? finalOptions : null;
+  if (finalOptions.length < 2) return null;
+  return {
+    options: finalOptions,
+    ruleType,
+    ruleLabel,
+  };
+}
+
+function resolveConfusedLetterOptions(baseChar: string, harakatSequence: string): string[] | null {
+  return resolveConfusedLetterMatch(baseChar, harakatSequence)?.options ?? null;
+}
+
+export function inspectAyahClusters(ayahText: string): AyahClusterInspection[] {
+  const clusters: AyahClusterInspection[] = [];
+  if (!ayahText) return clusters;
+
+  const charToWordIndex = buildCharToWordIndexMap(ayahText);
+
+  for (let i = 0; i < ayahText.length; i++) {
+    const baseChar = ayahText[i];
+
+    if (isNonBaseClusterChar(baseChar)) {
+      continue;
+    }
+
+    const harakatSequence = consumeHarakatCluster(ayahText, i + 1);
+    const match = resolveConfusedLetterMatch(baseChar, harakatSequence);
+
+    clusters.push({
+      charIndexInAyah: i,
+      wordIndex: charToWordIndex[i] ?? 0,
+      baseChar,
+      normalizedBaseChar: normalizeChar(baseChar),
+      harakatSequence,
+      primaryHarakah: extractPrimaryVowelHarakah(harakatSequence),
+      segment: baseChar + harakatSequence,
+      ruleType: match?.ruleType ?? null,
+      ruleLabel: match?.ruleLabel ?? null,
+      options: match?.options ?? null,
+      isMatched: match !== null,
+    });
+
+    i += harakatSequence.length;
+  }
+
+  return clusters;
 }
 
 export function maskWordConfusedLetters(wordText: string): MaskedTextSegment[] {
