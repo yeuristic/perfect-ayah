@@ -105,13 +105,14 @@ const HARAKAH_DEPENDENT_SIMILAR_GROUPS: Array<{
   letters: string[];
   harakat: string[];
 }> = [
-  { letters: ['ط', 'ت'], harakat: ['ُ', 'ِ', 'ۡ', 'ْ'] },
-  { letters: ['ذ', 'ض', 'ظ', 'ز'], harakat: ['ِ', 'ُ'] },
-  { letters: ['د', 'ز', 'ذ'], harakat: ['َ'] },
-  { letters: ['ض', 'ظ'], harakat: ['َ'] },
-  { letters: ['ذ', 'ض', 'ظ'], harakat: ['ۡ', 'ْ'] },
-  { letters: ['ق', 'ك'], harakat: ['ُ', 'ِ', 'ۡ', 'ْ'] },
-  { letters: ['ف', 'و'], harakat: ['َ'] },
+  { letters: ['ط', 'ت'], harakat: ['ُ', 'ِ', 'ۡ', 'ْ'] }, // dammah, kasrah, sukun (Uthmani ۡ + standard ْ)
+  { letters: ['ذ', 'ض', 'ظ', 'ز'], harakat: ['ِ', 'ُ'] }, // kasrah, dammah
+  { letters: ['د', 'ز', 'ذ'], harakat: ['َ'] }, // fathah
+  { letters: ['ض', 'ظ'], harakat: ['َ'] }, // fathah
+  { letters: ['ذ', 'ض', 'ظ'], harakat: ['ۡ', 'ْ'] }, // sukun (Uthmani ۡ + standard ْ)
+  { letters: ['ق', 'ك'], harakat: ['ُ', 'ِ', 'ۡ', 'ْ'] }, // dammah, kasrah, sukun (Uthmani ۡ + standard ْ)
+  { letters: ['ف', 'و'], harakat: ['َ'] }, // fathah
+  { letters: ['س', 'ش', 'ص', 'ز'], harakat: ['ۡ', 'ْ'] }, // sukun (Uthmani ۡ + standard ْ)
 ];
 
 const GENERAL_SIMILAR_LETTERS_MAP = new Map<string, string[]>();
@@ -195,10 +196,23 @@ interface ConfusedLetterMatchResult {
   ruleLabel: string;
 }
 
+function isTaMarbutahAtWaqf(text: string, afterClusterIndex: number): boolean {
+  let idx = afterClusterIndex;
+  while (idx < text.length && /\s/.test(text[idx]!)) {
+    idx++;
+  }
+  if (idx >= text.length) return true;
+  return STANDALONE_WAQF_ORNAMENTS.has(text[idx]!);
+}
+
 function resolveConfusedLetterMatch(
   baseChar: string,
-  harakatSequence: string
+  harakatSequence: string,
+  options?: { excludeTaMarbutah?: boolean }
 ): ConfusedLetterMatchResult | null {
+  if (baseChar === 'ة' && options?.excludeTaMarbutah) {
+    return null;
+  }
   const correctAnswerSegment = baseChar + harakatSequence;
   const normalizedBaseChar = normalizeChar(baseChar);
   const primaryHarakah = extractPrimaryVowelHarakah(harakatSequence);
@@ -251,8 +265,12 @@ function resolveConfusedLetterMatch(
   };
 }
 
-function resolveConfusedLetterOptions(baseChar: string, harakatSequence: string): string[] | null {
-  return resolveConfusedLetterMatch(baseChar, harakatSequence)?.options ?? null;
+function resolveConfusedLetterOptions(
+  baseChar: string,
+  harakatSequence: string,
+  options?: { excludeTaMarbutah?: boolean }
+): string[] | null {
+  return resolveConfusedLetterMatch(baseChar, harakatSequence, options)?.options ?? null;
 }
 
 export function inspectAyahClusters(ayahText: string): AyahClusterInspection[] {
@@ -269,7 +287,9 @@ export function inspectAyahClusters(ayahText: string): AyahClusterInspection[] {
     }
 
     const harakatSequence = consumeHarakatCluster(ayahText, i + 1);
-    const match = resolveConfusedLetterMatch(baseChar, harakatSequence);
+    const excludeTaMarbutah =
+      baseChar === 'ة' && isTaMarbutahAtWaqf(ayahText, i + 1 + harakatSequence.length);
+    const match = resolveConfusedLetterMatch(baseChar, harakatSequence, { excludeTaMarbutah });
 
     clusters.push({
       charIndexInAyah: i,
@@ -371,8 +391,12 @@ export function generateAyahQuestions(
 
     const harakatSequence = consumeHarakatCluster(ayahText, i + 1);
     const numHarakatConsumed = harakatSequence.length;
+    const excludeTaMarbutah =
+      baseChar === 'ة' && isTaMarbutahAtWaqf(ayahText, i + 1 + numHarakatConsumed);
 
-    const finalOptions = resolveConfusedLetterOptions(baseChar, harakatSequence);
+    const finalOptions = resolveConfusedLetterOptions(baseChar, harakatSequence, {
+      excludeTaMarbutah,
+    });
     if (finalOptions) {
       const correctAnswerSegment = baseChar + harakatSequence;
       const shuffledOptions = [...finalOptions].sort(() => Math.random() - 0.5);

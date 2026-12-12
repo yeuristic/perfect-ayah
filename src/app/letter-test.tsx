@@ -22,6 +22,8 @@ import { inspectAyahClusters, type AyahClusterInspection } from '@/utils/letter-
 import { loadSurahAyahs, type UthmaniAyah } from '@/utils/quran-text';
 
 type AyahFilterMode = 'all' | 'matched' | 'unmatched' | 'harakah-dependent' | 'general';
+type TestFontMode = 'uthmani' | 'arabic' | 'system';
+type HighlightScope = 'letter' | 'word';
 
 type AnalyzedAyah = {
   ayah: UthmaniAyah;
@@ -52,6 +54,8 @@ export default function LetterTestScreen() {
 
   const [filterMode, setFilterMode] = useState<AyahFilterMode>('all');
   const [selectedRuleLabel, setSelectedRuleLabel] = useState<string | null>(null);
+  const [fontMode, setFontMode] = useState<TestFontMode>('uthmani');
+  const [highlightScope, setHighlightScope] = useState<HighlightScope>('letter');
   const [ayahSearch, setAyahSearch] = useState('');
 
   const [expandedAyahs, setExpandedAyahs] = useState<Record<number, boolean>>({});
@@ -183,14 +187,84 @@ export default function LetterTestScreen() {
     setExpandedAyahs((prev) => ({ ...prev, [ayahNumber]: !prev[ayahNumber] }));
   };
 
+  const resolveDisplayFont = useCallback(
+    (source: UthmaniAyah['source']) => {
+      if (fontMode === 'arabic') return Fonts.arabic;
+      if (fontMode === 'system') return undefined;
+      return getUthmaniFontFamily(source);
+    },
+    [fontMode]
+  );
+
   const renderHighlightedAyahText = (item: AnalyzedAyah) => {
     const { ayah, matchedClusters } = item;
     const rawText = ayah.rawText;
-    const uthmaniFont = getUthmaniFontFamily(ayah.source);
+    const displayFont = resolveDisplayFont(ayah.source);
 
     const visibleMatches = selectedRuleLabel
       ? matchedClusters.filter((c) => c.ruleLabel === selectedRuleLabel)
       : matchedClusters;
+
+    if (highlightScope === 'word') {
+      const wordMatchMap = new Map<number, AyahClusterInspection[]>();
+      for (const c of visibleMatches) {
+        const list = wordMatchMap.get(c.wordIndex) ?? [];
+        list.push(c);
+        wordMatchMap.set(c.wordIndex, list);
+      }
+
+      const tokens = rawText.split(/(\s+)/);
+      let wordIdx = -1;
+      const ARABIC_BASE_RE = /[\u0621-\u063A\u0641-\u064A\u0671]/;
+
+      return (
+        <Text
+          style={[
+            styles.arabicText,
+            {
+              color: theme.text,
+              fontFamily: displayFont,
+            },
+          ]}>
+          {tokens.map((token, idx) => {
+            if (!token || /^\s+$/.test(token)) {
+              return <Fragment key={idx}>{token}</Fragment>;
+            }
+            if (ARABIC_BASE_RE.test(token)) {
+              wordIdx++;
+            }
+            const wordMatches = ARABIC_BASE_RE.test(token) ? wordMatchMap.get(wordIdx) : undefined;
+            if (!wordMatches || wordMatches.length === 0) {
+              return <Fragment key={idx}>{token}</Fragment>;
+            }
+
+            const firstMatch = wordMatches[0]!;
+            const key = `${ayah.ayah}:${firstMatch.charIndexInAyah}`;
+            const isSelected = wordMatches.some(
+              (m) => `${ayah.ayah}:${m.charIndexInAyah}` === selectedClusterKey
+            );
+            const hasHarakahDep = wordMatches.some((m) => m.ruleType === 'harakah-dependent');
+            const highlightColor = hasHarakahDep ? theme.accent : theme.primary;
+
+            return (
+              <Text
+                key={key}
+                onPress={() => setSelectedClusterKey(isSelected ? null : key)}
+                style={{
+                  color: highlightColor,
+                  textDecorationLine: isSelected ? 'underline' : 'none',
+                }}>
+                {token}
+              </Text>
+            );
+          })}
+          {'  '}
+          <Text style={[styles.ayahMarker, { color: theme.accent, fontFamily: displayFont }]}>
+            ﴿{toArabicIndicNumber(ayah.ayah)}﴾
+          </Text>
+        </Text>
+      );
+    }
 
     const segments: React.ReactNode[] = [];
     let cursor = 0;
@@ -231,14 +305,14 @@ export default function LetterTestScreen() {
           styles.arabicText,
           {
             color: theme.text,
-            fontFamily: uthmaniFont,
+            fontFamily: displayFont,
           },
         ]}>
         {segments.map((seg, idx) => (
           <Fragment key={idx}>{seg}</Fragment>
         ))}
         {'  '}
-        <Text style={[styles.ayahMarker, { color: theme.accent, fontFamily: uthmaniFont }]}>
+        <Text style={[styles.ayahMarker, { color: theme.accent, fontFamily: displayFont }]}>
           ﴿{toArabicIndicNumber(ayah.ayah)}﴾
         </Text>
       </Text>
@@ -568,6 +642,73 @@ export default function LetterTestScreen() {
                     General: {surahStats.general}
                   </Text>
                 </View>
+              </View>
+              <View style={styles.legendRow}>
+                {(
+                  [
+                    ['letter', 'Highlight: Letter'],
+                    ['word', 'Highlight: Word'],
+                  ] as Array<[HighlightScope, string]>
+                ).map(([scope, label]) => {
+                  const active = highlightScope === scope;
+                  return (
+                    <Pressable
+                      key={scope}
+                      onPress={() => setHighlightScope(scope)}
+                      style={[
+                        styles.legendPill,
+                        {
+                          backgroundColor: active ? theme.primary : theme.background,
+                          borderWidth: 1,
+                          borderColor: active ? theme.primary : theme.border,
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.legendText,
+                          {
+                            color: active ? theme.primaryText : theme.textSecondary,
+                            fontFamily: Fonts.sans,
+                          },
+                        ]}>
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                {(
+                  [
+                    ['uthmani', 'Font: Uthmani'],
+                    ['arabic', 'Font: Amiri'],
+                    ['system', 'Font: System'],
+                  ] as Array<[TestFontMode, string]>
+                ).map(([mode, label]) => {
+                  const active = fontMode === mode;
+                  return (
+                    <Pressable
+                      key={mode}
+                      onPress={() => setFontMode(mode)}
+                      style={[
+                        styles.legendPill,
+                        {
+                          backgroundColor: active ? theme.accent : theme.background,
+                          borderWidth: 1,
+                          borderColor: active ? theme.accent : theme.border,
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.legendText,
+                          {
+                            color: active ? theme.primaryText : theme.textSecondary,
+                            fontFamily: Fonts.sans,
+                          },
+                        ]}>
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
             </View>
 
