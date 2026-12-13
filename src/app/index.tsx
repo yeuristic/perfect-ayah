@@ -10,6 +10,7 @@ import { HowItWorksSection } from '@/components/landing/how-it-works-section';
 import { LetterFamiliesSection } from '@/components/landing/letter-families-section';
 import { MiniAuditSection } from '@/components/landing/mini-audit-section';
 import { StorySection } from '@/components/landing/story-section';
+import { VideoSection } from '@/components/landing/video-section';
 import { useTheme } from '@/hooks/use-theme';
 
 export default function LandingScreen() {
@@ -17,6 +18,7 @@ export default function LandingScreen() {
   const insets = useSafeAreaInsets();
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const sectionOffsets = useRef<Record<LandingSectionKey, number>>({
+    video: 0,
     story: 0,
     letters: 0,
     audit: 0,
@@ -57,6 +59,10 @@ export default function LandingScreen() {
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 16 }]}
         showsVerticalScrollIndicator={false}>
         <HeroSection onNavigate={scrollToSection} />
+
+        <View onLayout={handleSectionLayout('video')}>
+          <VideoSection />
+        </View>
 
         <View onLayout={handleSectionLayout('story')}>
           <StorySection />

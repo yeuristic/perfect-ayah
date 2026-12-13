@@ -8,7 +8,7 @@ import { usePwaInstall } from '@/hooks/use-pwa-install';
 import { useResponsiveWidth } from '@/hooks/use-responsive-width';
 import { useTheme } from '@/hooks/use-theme';
 
-export type LandingSectionKey = 'story' | 'letters' | 'audit' | 'howItWorks';
+export type LandingSectionKey = 'video' | 'story' | 'letters' | 'audit' | 'howItWorks';
 
 type HeaderProps = {
   onNavigate: (section: LandingSectionKey) => void;
@@ -19,7 +19,7 @@ export function Header({ onNavigate }: HeaderProps) {
   const router = useRouter();
   const { canInstall, promptInstall } = usePwaInstall();
   const width = useResponsiveWidth();
-  const isWide = width >= 820;
+  const isWide = width >= 880;
   const [showInstallModal, setShowInstallModal] = useState(false);
 
   const handleOpenAppPress = () => {
@@ -103,6 +103,13 @@ export function Header({ onNavigate }: HeaderProps) {
         <View style={styles.navActions}>
           {isWide && (
             <View style={styles.navLinks}>
+              <Pressable
+                onPress={() => onNavigate('video')}
+                style={({ pressed }) => [styles.navLink, pressed && styles.pressed]}>
+                <Text style={[styles.navLinkText, { color: theme.textSecondary, fontFamily: Fonts.sans }]}>
+                  Video
+                </Text>
+              </Pressable>
               <Pressable
                 onPress={() => onNavigate('story')}
                 style={({ pressed }) => [styles.navLink, pressed && styles.pressed]}>
@@ -307,7 +314,7 @@ const styles = StyleSheet.create({
   navLinks: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.four,
+    gap: 20,
   },
   navLink: {
     paddingVertical: 6,

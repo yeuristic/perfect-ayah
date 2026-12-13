@@ -83,6 +83,27 @@ export const HERO_FEATURE_VERSE = {
   ],
 };
 
+export type LandingVideoContent = {
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  youtubeId: string;
+  youtubeUrl: `https://${string}`;
+  caption: string;
+  watchOnYoutubeLabel: string;
+};
+
+export const LANDING_VIDEO: LandingVideoContent = {
+  eyebrow: 'WATCH THE STORY & WALKTHROUGH',
+  title: 'See why Perfect Ayah exists — and how it works in action.',
+  subtitle:
+    'From the quiet moment at Masjid al-Haram that sparked the idea to a live walkthrough of verifying harakah-aware letter traps in daily Salah surahs.',
+  youtubeId: 'FO5SrlDK650',
+  youtubeUrl: 'https://youtu.be/FO5SrlDK650',
+  caption: 'Origin story + full app walkthrough',
+  watchOnYoutubeLabel: 'Watch on YouTube',
+};
+
 export const STORY_CHAPTER = {
   eyebrow: 'THE ORIGIN STORY · MASJID AL-HARAM, MAKKAH',
   title: 'Corrected three times without sharing a single language.',
