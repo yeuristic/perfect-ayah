@@ -475,10 +475,10 @@ export const HOW_IT_WORKS_STEPS: HowItWorksStep[] = [
   },
   {
     number: '03',
-    title: 'Lock In Meaning & Makhraj',
+    title: 'Spot Meaning-Changing Mistakes',
     description:
-      'Every answer reveals the exact articulation cue and why the intended Arabic letter preserves the verse’s meaning.',
-    highlight: 'Built for Ajam clarity',
+      'Word-by-word translation unlocks as you go. Whenever you pick the wrong letter, the exact letter is shown and the affected word is highlighted in red so you see which meaning changed.',
+    highlight: 'Word-by-word meaning · Instant correction',
   },
 ];
 
