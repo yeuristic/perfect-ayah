@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -65,6 +67,8 @@ import {
 
 type VerifyStage = 'setup' | 'loading-ayah' | 'voice-check' | 'letter-quiz' | 'ayah-complete' | 'summary';
 type UrlStepParam = 'voice' | 'quiz' | 'complete' | 'summary';
+
+const AUTO_FOLLOW_BOTTOM_THRESHOLD = 64;
 
 function readSearchParam(
   params: Record<string, string | string[] | undefined>,
@@ -279,6 +283,28 @@ export default function VerifyScreen() {
   const hydratedFromUrlRef = useRef(false);
   const lastSyncedUrlKeyRef = useRef<string | null>(null);
   const isMountedRef = useRef(true);
+
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const voiceAutoFollowRef = useRef(true);
+  const [isVoiceAutoFollowing, setIsVoiceAutoFollowing] = useState(true);
+  const lastScrollYRef = useRef(0);
+  const lastContentHeightRef = useRef(0);
+  const isProgrammaticScrollRef = useRef(false);
+  const programmaticScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+      if (programmaticScrollTimerRef.current) {
+        clearTimeout(programmaticScrollTimerRef.current);
+        programmaticScrollTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -1008,6 +1034,135 @@ export default function VerifyScreen() {
           }
         : undefined;
 
+  const activeAyahKey = activeAyah ? `${activeAyah.surahNumber}:${activeAyah.ayahNumber}` : null;
+  const visibleVoiceAyahs = tilawa.ayahProgressList.filter(
+    (item) => Math.max(item.heardWords, item.furthestWord) > 0
+  );
+  const hasDetectedVoiceWords = visibleVoiceAyahs.length > 0;
+  const latestVoiceAyahNumber =
+    tilawa.activeTrackingAyah ??
+    (visibleVoiceAyahs.length > 0
+      ? visibleVoiceAyahs[visibleVoiceAyahs.length - 1]!.ayahNumber
+      : null);
+  const isVoiceListening = stage === 'voice-check' && tilawa.listenStatus === 'listening';
+  const showJumpToLatestVoice =
+    isVoiceListening && hasDetectedVoiceWords && !isVoiceAutoFollowing;
+
+  const scrollVoiceToBottom = useCallback((animated = true) => {
+    if (scrollRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(scrollRafRef.current);
+      scrollRafRef.current = null;
+    }
+
+    const performScroll = () => {
+      scrollRafRef.current = null;
+      isProgrammaticScrollRef.current = true;
+      if (programmaticScrollTimerRef.current) {
+        clearTimeout(programmaticScrollTimerRef.current);
+      }
+      programmaticScrollTimerRef.current = setTimeout(() => {
+        isProgrammaticScrollRef.current = false;
+        programmaticScrollTimerRef.current = null;
+      }, animated ? 600 : 120);
+
+      scrollViewRef.current?.scrollToEnd({ animated });
+    };
+
+    if (typeof requestAnimationFrame === 'function') {
+      scrollRafRef.current = requestAnimationFrame(performScroll);
+    } else {
+      performScroll();
+    }
+  }, []);
+
+  const handleUserScrollStart = useCallback(() => {
+    isProgrammaticScrollRef.current = false;
+    if (programmaticScrollTimerRef.current) {
+      clearTimeout(programmaticScrollTimerRef.current);
+      programmaticScrollTimerRef.current = null;
+    }
+  }, []);
+
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+      const currentY = contentOffset.y;
+      const prevY = lastScrollYRef.current;
+      lastScrollYRef.current = currentY;
+
+      if (!isVoiceListening) return;
+
+      const maxScrollY = Math.max(0, contentSize.height - layoutMeasurement.height);
+      const distanceFromBottom = maxScrollY - currentY;
+      const isNearBottom = distanceFromBottom <= AUTO_FOLLOW_BOTTOM_THRESHOLD;
+
+      if (isNearBottom) {
+        if (!voiceAutoFollowRef.current) {
+          voiceAutoFollowRef.current = true;
+          setIsVoiceAutoFollowing(true);
+        }
+      } else if (!isProgrammaticScrollRef.current || currentY < prevY - 4) {
+        isProgrammaticScrollRef.current = false;
+        if (programmaticScrollTimerRef.current) {
+          clearTimeout(programmaticScrollTimerRef.current);
+          programmaticScrollTimerRef.current = null;
+        }
+        if (voiceAutoFollowRef.current) {
+          voiceAutoFollowRef.current = false;
+          setIsVoiceAutoFollowing(false);
+        }
+      }
+    },
+    [isVoiceListening]
+  );
+
+  const handleContentSizeChange = useCallback(
+    (_contentWidth: number, contentHeight: number) => {
+      const prevHeight = lastContentHeightRef.current;
+      lastContentHeightRef.current = contentHeight;
+
+      if (
+        isVoiceListening &&
+        hasDetectedVoiceWords &&
+        voiceAutoFollowRef.current &&
+        contentHeight > prevHeight + 1
+      ) {
+        scrollVoiceToBottom(true);
+      }
+    },
+    [hasDetectedVoiceWords, isVoiceListening, scrollVoiceToBottom]
+  );
+
+  useEffect(() => {
+    if (isVoiceListening && hasDetectedVoiceWords && voiceAutoFollowRef.current) {
+      scrollVoiceToBottom(true);
+    }
+  }, [
+    hasDetectedVoiceWords,
+    isVoiceListening,
+    latestVoiceAyahNumber,
+    scrollVoiceToBottom,
+    tilawa.furthestWordIndex,
+    tilawa.heardWordCount,
+    visibleVoiceAyahs.length,
+  ]);
+
+  useEffect(() => {
+    voiceAutoFollowRef.current = true;
+    setIsVoiceAutoFollowing(true);
+    lastScrollYRef.current = 0;
+    isProgrammaticScrollRef.current = false;
+    if (programmaticScrollTimerRef.current) {
+      clearTimeout(programmaticScrollTimerRef.current);
+      programmaticScrollTimerRef.current = null;
+    }
+    if (scrollRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(scrollRafRef.current);
+      scrollRafRef.current = null;
+    }
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+  }, [stage, activeAyahKey]);
+
   const completedLetterAyahs: CompletedLetterQuizAyah[] =
     stage === 'letter-quiz' && activeAyah
       ? (() => {
@@ -1087,11 +1242,17 @@ export default function VerifyScreen() {
       </View>
 
       <ScrollView
+        ref={scrollViewRef}
         style={styles.scrollView}
         contentContainerStyle={[
           styles.scrollContent,
           { paddingBottom: insets.bottom + Spacing.five },
         ]}
+        scrollEventThrottle={32}
+        onScroll={handleScroll}
+        onScrollBeginDrag={handleUserScrollStart}
+        onTouchMove={handleUserScrollStart}
+        onContentSizeChange={handleContentSizeChange}
         showsVerticalScrollIndicator={false}>
         <View style={styles.contentWrap}>
           {loadError && (
@@ -1260,6 +1421,8 @@ export default function VerifyScreen() {
                     onStartListening={() => {
                       stopRecitation();
                       ensureVoiceWakeLock();
+                      voiceAutoFollowRef.current = true;
+                      setIsVoiceAutoFollowing(true);
                       void tilawa.startListening(
                         activeAyah.surahNumber,
                         activeAyah.ayahNumber,
@@ -1343,6 +1506,39 @@ export default function VerifyScreen() {
           )}
         </View>
       </ScrollView>
+
+      {showJumpToLatestVoice && (
+        <View
+          pointerEvents="box-none"
+          style={[styles.jumpToLatestWrap, { bottom: insets.bottom + Spacing.three }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              latestVoiceAyahNumber
+                ? `Jump to live Ayah ${latestVoiceAyahNumber}`
+                : 'Jump to latest recited ayah'
+            }
+            onPress={() => {
+              voiceAutoFollowRef.current = true;
+              setIsVoiceAutoFollowing(true);
+              scrollVoiceToBottom(true);
+            }}
+            style={({ pressed }) => [
+              styles.jumpToLatestBtn,
+              { backgroundColor: theme.primary, borderColor: theme.surface },
+              pressed && styles.pressed,
+            ]}>
+            <Ionicons name="arrow-down" size={16} color={theme.primaryText} />
+            <Text
+              style={[
+                styles.jumpToLatestText,
+                { color: theme.primaryText, fontFamily: Fonts.sans },
+              ]}>
+              {latestVoiceAyahNumber ? `Live · Ayah ${latestVoiceAyahNumber}` : 'Jump to latest'}
+            </Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
@@ -1434,6 +1630,31 @@ const styles = StyleSheet.create({
   loadingLabel: {
     fontSize: 14.5,
     fontWeight: '500',
+  },
+  jumpToLatestWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 20,
+  },
+  jumpToLatestBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: Radii.pill,
+    borderWidth: 1.5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    elevation: 5,
+  },
+  jumpToLatestText: {
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   pressed: {
     opacity: 0.78,
