@@ -23,7 +23,7 @@ let cachedTier: TilawaTier | null = null;
 let pendingInstancePromise: Promise<Tilawa> | null = null;
 const progressListeners = new Set<(progress: LoadProgress) => void>();
 
-const TILAWA_RUNTIME_URL = '/tilawa/tilawa-runtime.mjs';
+const TILAWA_RUNTIME_URL = '/tilawa/tilawa-runtime.mjs?v=2.5.1';
 
 async function loadWebModule(): Promise<TilawaWebModule> {
   if (cachedModule) return cachedModule;
@@ -142,6 +142,7 @@ export const tilawaEngine: TilawaEngineAdapter = {
       const instance = await mod.createTilawa({
         tier,
         threads: 1,
+        wordVerifier: false,
         onProgress: (progress: LoadProgress) => {
           for (const cb of progressListeners) {
             cb(progress);
